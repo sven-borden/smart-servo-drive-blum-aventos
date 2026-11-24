@@ -12,7 +12,7 @@ Phase 1 (research) done, phase 2 (design) planned and awaiting validation (draft
 - `research/raw/` – raw findings per research angle (evidence quotes, negative results, open questions) and the merged key claims.
 - `research/research-report.md` – full synthesis (written by the background workflow when it completes).
 - `research/aventos-auto-close-plan.html` – standalone copy of the plan page.
-- `firmware/ble_scan/` – ESP32-C6 sketch that listens for Bluetooth LE advertisements from the switch and drive (passive scan, no wiring). Runs without a computer: it records to its own flash and has a Wi-Fi page for a phone. Runs on the owner's ESP32-C6 dev board; the test at the switch and drive is still to do.
+- `firmware/ble_scan/` – ESP32-C6 sketch that listens for Bluetooth LE advertisements from the switch and drive (passive scan, no wiring). Runs without a computer: it records to its own flash and has a Wi-Fi page for a phone. Run at the cabinet on 2026-11-24: no Bluetooth LE advertising followed five switch presses (recording in `research/ble_scan/`); the drive in Link mode is not tested yet.
 
 ## Key facts in one breath
 

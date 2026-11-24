@@ -14,10 +14,14 @@ It runs without a computer. Powered from a charger or power bank it scans and re
 | A recording survives an abrupt reset | Run on the board: marks written 2 s before the reset were intact |
 | Wi-Fi switches on and off, Bluetooth listening halves while it is on | Run on the board (advert rate 160/s, 79/s with Wi-Fi) |
 | Automatic recording when powered without a computer | Simulated on a computer only |
-| BOOT button, LED colours | Simulated on a computer only |
-| Web page requests (marks, downloads, erase, file-name checks) | Simulated on a computer only |
-| iPhone joins the network and loads the page | Not checked |
-| The test at the Blum switch and drive | Still to do |
+| BOOT button: a short press sets a mark and starts a recording, a long press switches Wi-Fi on | Owner's run at the cabinet, powered from a phone: five button marks, the first one started the recording, and Wi-Fi was switched on during the run |
+| LED colours | Simulated on a computer only |
+| A phone joins the network, loads the page and downloads a recording | Owner's run at the cabinet: the page's clock line is in the log, and both files came from the page |
+| Other web page requests (marks, erase, file-name checks) | Simulated on a computer only |
+| The test at the Blum switch | Done: five switch presses, no Bluetooth LE advertising followed them. Recording and reading in `research/` ("Bluetooth LE scan at the cabinet") |
+| The same test with the drive in Link mode | Still to do |
+
+A phone on the USB port counts as a computer: powered from a phone the board does not start recording by itself (yellow blip) and waits for the first BOOT press. The device table still covers everything from power-up.
 
 ## Using it at the cabinet
 

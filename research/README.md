@@ -13,6 +13,8 @@ Question: how can an ESP32-class device notice that the Blum AVENTOS lift (SERVO
 | `raw/gapfill_*.json` | Targeted follow-ups requested by the completeness critic (present once the background run finished them). |
 | `research-report.md` | Full synthesis with status tags and sources, written by the background workflow (arrives when that run completes). |
 | `aventos-auto-close-plan.html` | Standalone copy of the plan page published as an artifact (draft 1.1). Diagrams render via mermaid from a CDN. |
+| `photos/` | The owner's photos of the switch PCB and the drive panel (2026-11-24). |
+| `ble_scan/` | Recordings from the `firmware/ble_scan` sketch: event log (`.log`) and device table (`.tab`) per run. Read in "Bluetooth LE scan at the cabinet" below. |
 
 Plan derived from this research: `../docs/plan.md` and https://claude.ai/artifact/RrvkGMAwSHqTvnYmhZUmpy
 
@@ -32,7 +34,7 @@ Status tags: [confirmed] primary source quoted and independently checked; [uncer
 ### Radio link
 - All current radio parts share one spec: 2.404–2.452 GHz, max +4 dBm (2.5 mW), ~10 m, "bidirektional, über codierte Telegramme". EU DoCs cite EN 300 440 (generic SRD), never EN 300 328 or a sub-GHz standard. [confirmed]
 - Protocol: Nordic Enhanced ShockBurst (nRF24L01+ link layer), GFSK 1 Mbps, no hopping; channel 4 (2404 MHz) operation, channel 10 (2410 MHz) sync discovery, 2452 MHz listed in an FCC record; 5-byte addresses 0xDD + reversed 3-byte device ID + pipe byte (01 switch pipe, 02 sync pipe); dynamic payloads; auto-ACK with ACK payloads; CRC-16. Confirmed at code level (Port-Net library) and independently by bluhm-de's write-up. RF chip in the switch read from the owner's photo (2026-11-24): Nordic nRF52805, see "Owner's hardware photos" below; the drive's chip is still unseen (FCC internal photos inaccessible). [confirmed]
-- Not Bluetooth: no Blum document mentions it; the band does not cover 2402–2480 MHz; DoC under EN 300 440; the switch is filed as "2.4 GHz proprietary, GFSK". The only Bluetooth mention is a US retailer bullet. [confirmed]
+- Not Bluetooth: no Blum document mentions it; the band does not cover 2402–2480 MHz; DoC under EN 300 440; the switch is filed as "2.4 GHz proprietary, GFSK". The only Bluetooth mention is a US retailer bullet. Measured on the owner's system on 2026-11-24: no Bluetooth LE advertising at five switch presses, see "Bluetooth LE scan at the cabinet" below. [confirmed]
 - Switch frame: 9 bytes "ba MM NN ff 01 20 XX YY dd" to receiver address "dd NN MM ba 01": switch ID, one fixed command (0x20), a counter; no open/close field. The drive picks the direction. Counter reportedly not checked (no rolling code) on the generation analysed. [confirmed for the frame; the "not checked" part is claim C08, unverified]
 - Blum patents: 2008 family (switch ID + function code, teach-in via a connect key; block diagram labels the radio "nRF"); 2009 family (radio on a separate SPI board); 2020 family (US12698670B2 etc.) names ShockBurst/ESB for the switch link and Bluetooth/Wi-Fi for phones and a bridge; some embodiments mention encryption and time windows. No patent gives bit-level formats. [confirmed]
 
@@ -73,11 +75,23 @@ Files: `photos/switch-pcb-23P502L00.01.jpg`, `photos/drive-panel-link-ok-play.jp
 - What the chip means: the nRF52805 is a Bluetooth LE + 2.4 GHz proprietary SoC (1 and 2 Mbps, +4 dBm max, which equals Blum's stated maximum). There is no nRF24L01+ in the switch; nRF52 radios run Enhanced ShockBurst in firmware and are on-air compatible with nRF24L parts (Nordic ESB user guide). The photo is consistent with the documented ESB link and with the FCC description "2.4 GHz proprietary, GFSK", but the chip alone cannot show which protocol the firmware uses. [inferred]
 - Drive: panel with Link / Ok / Play buttons and recessed collision / reset keys → top-generation SERVO-DRIVE unit (23.A000 / 23.A001 for HF top). The article number itself is on the label of the left lift mechanism, which the photo does not show; the sticker `AK-243/0` is a safety pictogram, not a model number. [confirmed for the generation]
 
+### Bluetooth LE scan at the cabinet (2026-11-24)
+Files: `ble_scan/2026-11-24-s001.log`, `ble_scan/2026-11-24-s001.tab`. Sketch: `../firmware/ble_scan`.
+- Setup, as told by the owner: ESP32-C6 about 2 m from the switch with no wall between, powered from a phone's USB port. Five times: BOOT press (a `MARK` in the log, at 74.5, 110.6, 128.7, 145.2 and 162.7 s), then a press on the Blum switch; the flap moved every time. Wi-Fi on the board was off until 221.6 s, so listening was continuous during the presses. 286 s in total, 14 898 adverts from 41 devices, 0 dropped.
+- Result: no Bluetooth LE advertising that follows the switch presses. [confirmed for legacy advertising at switch presses]
+  - 37 of the 41 devices carry Apple's company ID (0x004C). No device carries Nordic's (0x0059).
+  - All five `NEW` events are Apple devices changing their random address: each new address starts within 0.2 s of the moment an address with the same payload format stops (117.0, 117.0, 120.7, 120.7 and 144.2 s). The one that prints 1.0 s after mark 4 had started 1.0 s before that mark.
+  - The other Apple addresses first heard after a mark are all at -89 dBm or weaker. Three came within 10 s of a mark (2.1 s after mark 2, 1.3 s and 7.0 s after mark 3) and then kept transmitting for 55 s or longer; the rest came 48 s or more after the last press. A switch 2 m away in free sight should be far stronger than -89 dBm and should transmit only around a press. [inferred]
+  - The four non-Apple devices: a Logitech device (public address with Logitech's prefix, there from power-up), a Xiaomi-type plant sensor (service 0xFE95, product 0x0098, there from power-up), an Aranet4 CO2 sensor (company 0x0702 SAF Tehnika; the payload decodes as a valid Aranet4 reading; -87 dBm, first heard 11.7 s after mark 5), and one unidentified device with a Murata address prefix and a 128-bit service UUID that a web search did not find (-90 dBm, three adverts at 89.5 s, 15 s after mark 1 and never again). None follows the presses.
+  - Every device received at -50 dBm or stronger is an Apple device that was there from power-up, presumably the phone powering the board and devices near it.
+- Not covered: the drive in Link (pairing) mode; Bluetooth 5 extended advertising, which the scan does not receive; a clear hold of the board next to the drive (the owner thinks it was done after the last press but is not sure, and the log shows no device that appears or gets strong in that time other than Apple ones). The proprietary link itself is invisible to this scan in every case.
+- What it means: on a switch press, neither the switch nor the drive advertises over Bluetooth LE. This agrees with the documented Enhanced ShockBurst link. The next radio step needs an nRF24L01+ module.
+
 ### Still unknown
 - Does the top-generation drive accept the library's sync pairing, and does it relay front-press moves to a sync partner?
 - Real meaning of byte 12 in 0x26 frames (0x01 vs 0x10).
 - Which channel(s) the switch itself uses for commands and programming (bluhm-de paywalls them; 2452 MHz is a guess from the FCC record).
 - What changed in the September 2025 electronics update; whether post-2025 drives check counters or encrypt.
 - Exact RF chip in the drive (the switch's is an nRF52805, read from a 768 px photo; a sharper close-up would confirm the marking).
-- Whether the switch firmware uses the nRF52805's Bluetooth LE mode at all, or only the proprietary 2.4 GHz mode (ESB). The chip supports both.
+- Whether the drive advertises over Bluetooth LE in Link (pairing) mode. At switch presses neither part does (scan of 2026-11-24 above); Link mode was not tried.
 - Behaviour of a switch press during motion; collision-detection force threshold.

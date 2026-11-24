@@ -1,0 +1,44 @@
+# device table of recording 1 at 286.3 s, baseline done
+address            kind          max last   count  first s   last s  gap ms  base  advert type
+ee:ad:65:3c:0a:36  rand-static   -97  -97       1    221.6    221.6       0  no    non-connectable  company=0x004C (Apple)  data=07FF4C0012020003
+6b:cb:ac:fe:36:45  rand-private  -96  -96       1    229.0    229.0       0  no    connectable      company=0x004C (Apple)  data=02011A020A080CFF4C0010073B1F1BDE55B148
+5f:7c:52:5e:5c:d2  rand-private  -96  -96       1    244.7    244.7       0  no    scannable        company=0x004C (Apple)  data=1EFF4C000719011B2022F98F10000AFBC4DA9A6ED552C8D54D52A619C760CD
+7f:33:b6:83:81:02  rand-private  -94  -95       3      7.3     60.9    1360  yes   connectable      company=0x004C (Apple)  data=02011A0CFF4C0010073E1FFAD998ED18020A00
+79:d3:0c:e4:ce:8a  rand-private  -93  -93       1    228.5    228.5       0  no    connectable      company=0x004C (Apple)  data=02011A0CFF4C001007371F74B7ED9F28020A00
+dc:fe:23:b2:ee:ca  public        -90  -93       3     89.5     89.9     111  no    connectable      data=02010611064B25E7F67BA3B38B524989D37EEF5BF3
+c0:1c:9e:e6:6d:86  rand-static   -89  -92      28     47.2    213.2    1998  no    non-connectable  company=0x004C (Apple)  data=07FF4C0012020002
+7b:e5:a0:a2:f8:68  rand-private  -89  -94      33    112.7    168.1     270  no    connectable      company=0x004C (Apple)  data=02011A020A080CFF4C0010073E1F1337728C08
+e2:9f:13:68:b8:a8  rand-static   -89  -92      14    130.0    210.2    2000  no    non-connectable  company=0x004C (Apple)  data=07FF4C0012020001
+d5:0d:ff:30:81:b5  rand-static   -89  -93      16    135.7    276.9     765  no    non-connectable  company=0x004C (Apple)  data=07FF4C0012020001
+4d:34:90:67:35:bb  rand-private  -89  -92      71    211.0    284.7     270  no    connectable      company=0x004C (Apple)  data=02011A020A080CFF4C001007761FB9D425E868
+43:10:2e:f2:8d:b4  rand-private  -87  -98      71     53.7    213.8     270  no    connectable      company=0x004C (Apple)  data=02011A0BFF4C001006351EE9DDFF36020A00
+d9:78:40:a4:a1:b9  rand-static   -87  -96       3    174.4    209.0     567  no    connectable      company=0x0702  data=02010619FF02072107000200090F019505AA013625332F032C01B50060
+5c:85:7e:13:7e:a0  public        -76  -80     222      3.7    285.8     916  yes   connectable      data=020106030295FE141695FE7120980026A07E137E855C0D0910025701
+cc:ec:ce:be:d1:f2  rand-static   -74  -81     382     57.4    243.7      19  no    connectable      company=0x004C (Apple)  data=07FF4C0012023D03
+88:c6:26:3f:9c:73  public        -65  -80    2797      3.4    286.0      53  yes   connectable      name="?"  company=0x0003  data=020106020800030361FE10FF030000065C00000CE8B2AC258E0012
+ea:97:36:fc:24:85  rand-static   -65  -75     129      4.7    285.0    1999  yes   non-connectable  company=0x004C (Apple)  data=07FF4C0012020003
+ed:df:82:21:52:81  rand-static   -64  -64      12      4.1     28.1    1999  yes   non-connectable  company=0x004C (Apple)  data=07FF4C0012020002
+76:3c:df:77:94:bd  rand-private  -64  -73     243    117.0    285.2      60  no    non-connectable  company=0x004C (Apple)  data=02011A0EFF4C001C09290E47DA3EB81AD465
+61:21:6b:9d:f6:fa  rand-private  -64  -74     712    117.0    285.9      52  no    non-connectable  company=0x004C (Apple)  data=02011A17FF4C00090813BDC0A801101B5816080007B52CB0F4E716
+66:50:45:7d:58:34  rand-private  -63  -73     201      3.4    116.9     539  yes   non-connectable  company=0x004C (Apple)  data=02011A0EFF4C001C0929BFA9DA79F4654ED1
+e0:e4:fe:c7:c4:24  rand-static   -63  -73     127      5.3    284.6      56  yes   non-connectable  company=0x004C (Apple)  data=07FF4C0012020003
+c5:74:4e:d5:4c:2c  rand-static   -63  -70     109     28.8    285.3    1999  yes   non-connectable  company=0x004C (Apple)  data=07FF4C0012020002
+4f:56:a7:9f:43:97  rand-private  -62  -73     862      3.3    286.1     262  yes   connectable      company=0x004C (Apple)  data=02011A020A0C0BFF4C0010060A1D754AA308
+6d:ac:90:2f:f1:b3  rand-private  -62  -76     812      3.4    286.2     269  yes   connectable      company=0x004C (Apple)  data=02011A020A040CFF4C001007191F4597687808
+41:85:7d:8a:b3:0e  rand-private  -62  -74     861      3.4    286.0       1  yes   connectable      company=0x004C (Apple)  data=02011A020A110BFF4C0010060C1D2FA58478
+f0:e6:0f:32:c8:97  rand-static   -62  -83     117      4.0    284.9    1999  yes   non-connectable  company=0x004C (Apple)  data=07FF4C0012020002
+79:a6:01:7b:77:16  rand-private  -61  -69     489      3.4    144.0     269  yes   connectable      company=0x004C (Apple)  data=02011A020A0C0CFF4C001007301F68125B5B78
+4f:a1:93:c9:df:af  rand-private  -60  -73     586      3.4    116.8     180  yes   non-connectable  company=0x004C (Apple)  data=02011A17FF4C00090813BCC0A801101B581608008F5A6DF896FC0E
+a8:51:ab:17:5e:b0  public        -60  -72    1293      3.5    285.6     180  yes   connectable      company=0x004C (Apple)  data=02011A020A0C0AFF4C0010050C14143EC6
+5c:86:07:9d:0e:6f  rand-private  -60  -70     373    144.2    285.6     269  no    connectable      company=0x004C (Apple)  data=02011A020A0C0CFF4C001007311F9D0B168238
+7b:9a:c9:59:15:20  rand-private  -57  -66     122    120.7    284.6     453  no    non-connectable  company=0x004C (Apple)  data=02011A0EFF4C001C0929266A095727D6978F
+c7:1a:47:01:97:8d  rand-static   -56  -71     127      4.3    285.6      78  yes   non-connectable  company=0x004C (Apple)  data=07FF4C0012020001
+76:e5:7a:f6:cb:c2  rand-private  -55  -68     406      3.3    120.5     269  yes   connectable      company=0x004C (Apple)  data=02011A020A0B0CFF4C001007381F66B7AA4D08
+4b:d9:9b:86:a4:f2  rand-private  -54  -64     112      3.4    120.5    1021  yes   non-connectable  company=0x004C (Apple)  data=02011A0EFF4C001C092978D9EDDAFF420F5F
+f2:1f:9e:66:3d:61  rand-static   -53  -54     125      3.7    284.4    1999  yes   connectable      company=0x004C (Apple)  data=07FF4C0012025000
+59:ea:04:bf:1b:ea  rand-private  -53  -70     455    120.7    286.2     269  no    connectable      company=0x004C (Apple)  data=02011A020A0B0CFF4C001007381F6922363548
+79:f4:df:a8:33:39  rand-private  -38  -44     441      3.6    284.9      43  yes   non-connectable  company=0x004C (Apple)  data=02011A0EFF4C001C09295F7F758BF46DA1A5
+7d:99:fd:fc:19:4b  rand-private  -37  -50    1119      3.5    286.3       6  yes   connectable      company=0x004C (Apple)  data=02011A1BFF4C000C0E08F706C48D9D9ACDD6837279CF1010067B1D208E2868
+70:9b:8b:dd:aa:fe  rand-private  -37  -47    1296      3.5    286.1      49  yes   non-connectable  company=0x004C (Apple)  data=02011A0DFF4C00160800665824900523EF
+c2:06:b7:ae:b5:ef  rand-static   -37  -47     122      3.7    267.8     100  yes   non-connectable  company=0x004C (Apple)  data=07FF4C0012020000
+41 devices, 14898 adverts, 0 dropped. Strongest signal is at the bottom.

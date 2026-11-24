@@ -1,0 +1,40 @@
+# ble_scan recording 1, started 74.5 s after power-up (started by a mark)
+# power: a computer or phone was on the USB port
+# esp32 core 3.3.13, sketch built Nov 24 2026 11:20:22
+[   74.5s] MARK  1 button
+[   93.3s] INFO  listening: 27 devices, 5206 adverts, 0 dropped
+[  106.0s] NEAR  7d:99:fd:fc:19:4b  rand-private  -43 dBm  connectable     n=365  company=0x004C (Apple)  data=02011A0CFF4C0010077B1F208E289878020A00
+[  110.6s] MARK  2 button
+[  117.8s] NEW   76:3c:df:77:94:bd  rand-private  -70 dBm  non-connectable n=4  company=0x004C (Apple)  data=02011A0EFF4C001C09290E47DA3EB81AD465
+[  117.8s] NEW   61:21:6b:9d:f6:fa  rand-private  -70 dBm  non-connectable n=6  company=0x004C (Apple)  data=02011A17FF4C00090813BDC0A801101B5816080007B52CB0F4E716
+[  120.7s] NEW   59:ea:04:bf:1b:ea  rand-private  -65 dBm  connectable     n=1  company=0x004C (Apple)  data=02011A020A0B0CFF4C001007381F6922363548
+[  121.1s] NEW   7b:9a:c9:59:15:20  rand-private  -66 dBm  non-connectable n=2  company=0x004C (Apple)  data=02011A0EFF4C001C0929266A095727D6978F
+[  123.3s] INFO  listening: 32 devices, 7020 adverts, 0 dropped
+[  128.7s] MARK  3 button
+[  145.2s] MARK  4 button
+[  146.2s] NEW   5c:86:07:9d:0e:6f  rand-private  -68 dBm  connectable     n=8  company=0x004C (Apple)  data=02011A020A0C0CFF4C001007311F9D0B168238
+[  153.3s] INFO  listening: 35 devices, 8723 adverts, 0 dropped
+[  162.7s] MARK  5 button
+[  172.2s] NEAR  70:9b:8b:dd:aa:fe  rand-private  -43 dBm  non-connectable n=890  company=0x004C (Apple)  data=02011A0DFF4C00160800665824900523EF
+[  175.5s] NEAR  70:9b:8b:dd:aa:fe  rand-private  -43 dBm  non-connectable n=907  company=0x004C (Apple)  data=02011A0DFF4C00160800665824900523EF
+[  175.7s] NEAR  7d:99:fd:fc:19:4b  rand-private  -45 dBm  connectable     n=611  company=0x004C (Apple)  data=02011A0CFF4C0010077B1F208E289868020A00
+[  175.8s] NEAR  79:f4:df:a8:33:39  rand-private  -44 dBm  non-connectable n=308  company=0x004C (Apple)  data=02011A0EFF4C001C09295F7F758BF46DA1A5
+[  183.3s] INFO  listening: 36 devices, 10532 adverts, 0 dropped
+[  212.6s] NEAR  70:9b:8b:dd:aa:fe  rand-private  -43 dBm  non-connectable n=1104  company=0x004C (Apple)  data=02011A0DFF4C00160800665824900523EF
+[  212.6s] NEAR  7d:99:fd:fc:19:4b  rand-private  -42 dBm  connectable     n=742  company=0x004C (Apple)  data=02011A0CFF4C001007771F208E289C28020A00
+[  212.8s] NEAR  79:f4:df:a8:33:39  rand-private  -39 dBm  non-connectable n=375  company=0x004C (Apple)  data=02011A0EFF4C001C09295F7F758BF46DA1A5
+[  213.3s] INFO  listening: 37 devices, 12313 adverts, 0 dropped
+[  213.9s] NEAR  c2:06:b7:ae:b5:ef  rand-static   -43 dBm  non-connectable n=108  company=0x004C (Apple)  data=07FF4C0012020000
+[  221.6s] WIFI  on: join "blum-scan" and open http://192.168.4.1  Bluetooth listening drops to about half.
+[  225.1s] NEAR  70:9b:8b:dd:aa:fe  rand-private  -44 dBm  non-connectable n=1164  company=0x004C (Apple)  data=02011A0DFF4C00160800665824900523EF
+[  226.1s] NEAR  7d:99:fd:fc:19:4b  rand-private  -45 dBm  connectable     n=784  company=0x004C (Apple)  data=02011A1BFF4C000C0E08F106F78CF6D643D767F775D2FC10067B1D208E2868
+[  227.6s] NEAR  79:f4:df:a8:33:39  rand-private  -43 dBm  non-connectable n=397  company=0x004C (Apple)  data=02011A0EFF4C001C09295F7F758BF46DA1A5
+[  227.8s] NEAR  7d:99:fd:fc:19:4b  rand-private  -40 dBm  connectable     n=815  company=0x004C (Apple)  data=02011A1BFF4C000C0E08F106F78CF6D643D767F775D2FC10067B1D208E2868
+[  227.9s] NEAR  c2:06:b7:ae:b5:ef  rand-static   -41 dBm  non-connectable n=114  company=0x004C (Apple)  data=07FF4C0012020000
+[  231.8s] NEAR  7d:99:fd:fc:19:4b  rand-private  -45 dBm  connectable     n=842  company=0x004C (Apple)  data=02011A1AFF4C000F11C008208E28633649B135CDF4B285BCCF5F10027B0C
+[  234.4s] NEAR  7d:99:fd:fc:19:4b  rand-private  -45 dBm  connectable     n=867  company=0x004C (Apple)  data=02011A17FF4C000C0E08F106F78CF6D643D767F775D2FC0F020000020A00
+[  243.3s] INFO  listening: 40 devices, 13614 adverts, 0 dropped
+[  254.8s] INFO  phone clock: Tue Nov 24 2026 19:10:58 GMT+0100 (Central European Standard Time)
+[  264.0s] NEAR  7d:99:fd:fc:19:4b  rand-private  -45 dBm  connectable     n=1058  company=0x004C (Apple)  data=02011A1BFF4C000C0E08F706C48D9D9ACDD6837279CF1010067B1D208E2868
+[  265.3s] NEAR  70:9b:8b:dd:aa:fe  rand-private  -45 dBm  non-connectable n=1246  company=0x004C (Apple)  data=02011A0DFF4C00160800665824900523EF
+[  273.3s] INFO  listening: 41 devices, 14506 adverts, 0 dropped
