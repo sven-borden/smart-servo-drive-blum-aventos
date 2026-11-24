@@ -21,6 +21,8 @@ It runs without a computer. Powered from a charger or power bank it scans and re
 
 ## Using it at the cabinet
 
+A phone checklist for these steps, with timers and a notes summary: https://claude.ai/artifact/4FgrR3Z4UWgpm9bJh5Q469 (private page, owner only).
+
 1. Plug the board into a USB charger or power bank near the cabinet. The LED blinks blue for 30 s while it learns the devices already around. Leave the Blum switch and drive alone during that time.
 2. Green blips every 2 s mean it is listening and recording.
 3. Press BOOT briefly (purple flash), then press the Blum switch. Wait 10 s. Repeat three or four times. The BOOT press puts a `MARK` in the recording, so events can be lined up with your presses later.
@@ -132,6 +134,16 @@ The first start after a change of flash layout prints three `esp_littlefs` error
 | `w` | Wi-Fi page on or off |
 | `h` | Help and storage use |
 | any other text | `MARK` with that text |
+
+## Computer-side test
+
+`test/` holds a test that compiles the sketch against stand-in headers and drives it with made-up advertisements and a fake clock, button, file system and web requests. It needs a C++20 compiler (clang++ or g++) and no board. The rows marked "Simulated on a computer only" in the status table come from it.
+
+```bash
+sh firmware/ble_scan/test/run.sh
+```
+
+It checks the sketch's own logic. It cannot check the board's real Bluetooth, Wi-Fi, flash or USB behaviour.
 
 ## Settings
 
