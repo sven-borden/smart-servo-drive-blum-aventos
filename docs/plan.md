@@ -135,7 +135,7 @@ Discarded: servo/SwitchBot pusher, 24 V current sensing, accelerometer on the fr
 - D1 Approach: **C hybrid, staged** (recommended) / A radio only / B spare switch + reed.
 - D2 Timer start: **any opening the reed sees** (recommended) / only radio-detected moves.
 - D3 Countdown behaviour: **close by person cancels, re-open restarts** (recommended) / timer continues.
-- D4 Board: **XIAO ESP32-C6** (recommended) / XIAO ESP32-C3 / a board already owned.
+- D4 Board: **XIAO ESP32-C6** (recommended) / XIAO ESP32-C3 / a board already owned. On hand since 2026-11-24: an ESP32-C6 dev board with two USB-C ports and 16 MB flash (not a XIAO), so the nRF24L01+ pins must be chosen for that board instead of the library example's XIAO pins.
 - D5 Power: **USB-C adapter** (recommended) / battery (fallback build only).
 - D6 Connectivity: **standalone first, MQTT/HA later** (recommended) / HA from day one via ESPHome external component.
 - D7 Safety set: **warning + cancel + one retry then fault** (recommended); optional LD2410 veto; optional night window.

@@ -12,6 +12,7 @@ Phase 1 (research) done, phase 2 (design) planned and awaiting validation (draft
 - `research/raw/` – raw findings per research angle (evidence quotes, negative results, open questions) and the merged key claims.
 - `research/research-report.md` – full synthesis (written by the background workflow when it completes).
 - `research/aventos-auto-close-plan.html` – standalone copy of the plan page.
+- `firmware/ble_scan/` – ESP32-C6 sketch that listens for Bluetooth LE advertisements from the switch and drive (passive scan, no wiring). Runs on the owner's ESP32-C6 dev board; the test at the switch and drive is still to do.
 
 ## Key facts in one breath
 
