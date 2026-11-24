@@ -31,7 +31,7 @@ Status tags: [confirmed] primary source quoted and independently checked; [uncer
 
 ### Radio link
 - All current radio parts share one spec: 2.404–2.452 GHz, max +4 dBm (2.5 mW), ~10 m, "bidirektional, über codierte Telegramme". EU DoCs cite EN 300 440 (generic SRD), never EN 300 328 or a sub-GHz standard. [confirmed]
-- Protocol: Nordic Enhanced ShockBurst (nRF24L01+ link layer), GFSK 1 Mbps, no hopping; channel 4 (2404 MHz) operation, channel 10 (2410 MHz) sync discovery, 2452 MHz listed in an FCC record; 5-byte addresses 0xDD + reversed 3-byte device ID + pipe byte (01 switch pipe, 02 sync pipe); dynamic payloads; auto-ACK with ACK payloads; CRC-16. Confirmed at code level (Port-Net library) and independently by bluhm-de's write-up. RF chip not photographed (FCC internal photos inaccessible). [confirmed]
+- Protocol: Nordic Enhanced ShockBurst (nRF24L01+ link layer), GFSK 1 Mbps, no hopping; channel 4 (2404 MHz) operation, channel 10 (2410 MHz) sync discovery, 2452 MHz listed in an FCC record; 5-byte addresses 0xDD + reversed 3-byte device ID + pipe byte (01 switch pipe, 02 sync pipe); dynamic payloads; auto-ACK with ACK payloads; CRC-16. Confirmed at code level (Port-Net library) and independently by bluhm-de's write-up. RF chip in the switch read from the owner's photo (2026-11-24): Nordic nRF52805, see "Owner's hardware photos" below; the drive's chip is still unseen (FCC internal photos inaccessible). [confirmed]
 - Not Bluetooth: no Blum document mentions it; the band does not cover 2402–2480 MHz; DoC under EN 300 440; the switch is filed as "2.4 GHz proprietary, GFSK". The only Bluetooth mention is a US retailer bullet. [confirmed]
 - Switch frame: 9 bytes "ba MM NN ff 01 20 XX YY dd" to receiver address "dd NN MM ba 01": switch ID, one fixed command (0x20), a counter; no open/close field. The drive picks the direction. Counter reportedly not checked (no rolling code) on the generation analysed. [confirmed for the frame; the "not checked" part is claim C08, unverified]
 - Blum patents: 2008 family (switch ID + function code, teach-in via a connect key; block diagram labels the radio "nRF"); 2009 family (radio on a separate SPI board); 2020 family (US12698670B2 etc.) names ShockBurst/ESB for the switch link and Bluetooth/Wi-Fi for phones and a bridge; some embodiments mention encryption and time windows. No patent gives bit-level formats. [confirmed]
@@ -66,10 +66,18 @@ Status tags: [confirmed] primary source quoted and independently checked; [uncer
 - Board: Seeed XIAO ESP32-C6 (~€8.50) recommended; XIAO ESP32-C3 (~€7.90), XIAO nRF52840 (~€11.90). Power: separate USB-C 5 V; if a 24 V source were ever used, MP1584 has little margin and Mini360 is out of spec. Battery only realistic for a deep-sleep, reed-woken, spare-switch variant; a continuous nRF24 receiver (13 mA) needs USB. [confirmed]
 - Enclosure: YAPP_Box (MIT) parametric generator; BOSL2; NopSCADlib XIAO model (21 × 18 × 1.2 mm); PLA/PETG ~0.01 dB at 2.4 GHz; ≥ 15 mm antenna clearance from metal, ≥ 30 mm from the Blum PSU, cables clear of moving parts; M2 inserts 3.2 mm holes, M2.5 4.0 mm; VHB tape or screws. [confirmed]
 
+### Owner's hardware photos (2026-11-24)
+Files: `photos/switch-pcb-23P502L00.01.jpg`, `photos/drive-panel-link-ok-play.jpg`.
+- Switch: PCB silkscreen `23P502L00.01`, revision `S1b` → SERVO-DRIVE switch 23P5020 (FCC ID W95-23P502L00-01). [confirmed]
+- Switch RF chip: marking `N52805` / `CAAA…` / `2419…` → Nordic nRF52805 in the 2.48 × 2.46 mm WLCSP, date code read as week 19 of 2024. A crystal marked `32.0` (32 MHz, the nRF52 reference frequency; an nRF24L01+ uses 16 MHz) sits next to it. The chip footprint in the photo fits the WLCSP, not a 4–5 mm QFN. [confirmed for the nRF52 family; second and third marking lines are at the limit of the photo]
+- What the chip means: the nRF52805 is a Bluetooth LE + 2.4 GHz proprietary SoC (1 and 2 Mbps, +4 dBm max, which equals Blum's stated maximum). There is no nRF24L01+ in the switch; nRF52 radios run Enhanced ShockBurst in firmware and are on-air compatible with nRF24L parts (Nordic ESB user guide). The photo is consistent with the documented ESB link and with the FCC description "2.4 GHz proprietary, GFSK", but the chip alone cannot show which protocol the firmware uses. [inferred]
+- Drive: panel with Link / Ok / Play buttons and recessed collision / reset keys → top-generation SERVO-DRIVE unit (23.A000 / 23.A001 for HF top). The article number itself is on the label of the left lift mechanism, which the photo does not show; the sticker `AK-243/0` is a safety pictogram, not a model number. [confirmed for the generation]
+
 ### Still unknown
 - Does the top-generation drive accept the library's sync pairing, and does it relay front-press moves to a sync partner?
 - Real meaning of byte 12 in 0x26 frames (0x01 vs 0x10).
 - Which channel(s) the switch itself uses for commands and programming (bluhm-de paywalls them; 2452 MHz is a guess from the FCC record).
 - What changed in the September 2025 electronics update; whether post-2025 drives check counters or encrypt.
-- Exact RF chip in switch and drive.
+- Exact RF chip in the drive (the switch's is an nRF52805, read from a 768 px photo; a sharper close-up would confirm the marking).
+- Whether the switch firmware uses the nRF52805's Bluetooth LE mode at all, or only the proprietary 2.4 GHz mode (ESB). The chip supports both.
 - Behaviour of a switch press during motion; collision-detection force threshold.
