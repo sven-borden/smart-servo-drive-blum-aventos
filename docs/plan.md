@@ -2,7 +2,7 @@
 
 Goal: an ESP32 device that notices when the Blum AVENTOS flap (SERVO-DRIVE) has been opened and sends a close command five minutes later. Phases: (1) research, (2) design a system that reads and sends the signal, (3) OpenSCAD enclosure.
 
-Status: draft for validation by the owner. The interactive version of this plan is the published artifact "Aventos Auto-Close Plan". Research outcome: `research/README.md` (index and condensed findings), `research/verification.md` (claim-by-claim verdicts), `research/raw/` (per-angle findings with evidence and negative results), `research/research-report.md` (full synthesis, written by the background workflow). A standalone copy of the plan page: `research/aventos-auto-close-plan.html`.
+Status: draft for validation by the owner. The interactive version of this plan is the published artifact "Aventos Auto-Close Plan". Research outcome: `research/README.md` (index and condensed findings), `research/verification.md` (claim-by-claim verdicts), `research/raw/` (per-angle findings with evidence and negative results), and the measurements on the owner's system in `research/README.md` ("Owner's hardware photos", "Bluetooth LE scan at the cabinet"). The full synthesis `research/research-report.md` never arrived. Where the project stands: `README.md`. A standalone copy of the plan page: `research/aventos-auto-close-plan.html`.
 
 ## Your system: AVENTOS HF top
 

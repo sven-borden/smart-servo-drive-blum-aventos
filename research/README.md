@@ -10,8 +10,8 @@ Question: how can an ESP32-class device notice that the Blum AVENTOS lift (SERVO
 | `verification.md` / `verification.json` | The 14 key claims with the verifier's verdict, corrected wording, evidence and sources; completeness-critic output; merged open questions and questions for the owner. |
 | `raw/research_*.json` | One file per research angle (product, regulatory, prior art, patents, behaviour, alternatives, platform, RF implementation): every finding with confidence, quoted evidence, source URLs, design impact, negative results, open questions. |
 | `raw/merge-claims.json` | The merged key claims as handed to verification. |
-| `raw/gapfill_*.json` | Targeted follow-ups requested by the completeness critic (present once the background run finished them). |
-| `research-report.md` | Full synthesis with status tags and sources, written by the background workflow (arrives when that run completes). |
+| `raw/gapfill_*.json` | Targeted follow-ups requested by the completeness critic. Never arrived: not in the repository or its history (checked 2026-12-19). |
+| `research-report.md` | Full synthesis with status tags and sources, meant to come from the background workflow. Never arrived (checked 2026-12-19). This README and `verification.md` are the record. |
 | `aventos-auto-close-plan.html` | Standalone copy of the plan page published as an artifact (draft 1.1). Diagrams render via mermaid from a CDN. |
 | `photos/` | The owner's photos of the switch PCB and the drive panel (2026-11-24). |
 | `ble_scan/` | Recordings from the `firmware/ble_scan` sketch: event log (`.log`) and device table (`.tab`) per run. Read in "Bluetooth LE scan at the cabinet" below. |
@@ -20,7 +20,7 @@ Plan derived from this research: `../docs/plan.md` and https://claude.ai/artifac
 
 ## How it was produced
 
-Multi-agent workflow: eight research agents (Opus, max effort), each with one angle, searching in EN/DE/FR/NL/IT and reading primary sources (Blum manuals and declarations of conformity, FCC/ISED records, patents, library source code, datasheets, forums). A merge agent distilled 14 design-relevant claims; one verifier per claim acted as skeptic and independent fact-checker; a completeness critic requested gap-fill research; a synthesis agent writes the full report. Downloaded sources were kept as local copies for the verifiers. Two agents were blocked by model safeguards on the first run and re-run with neutral wording; a usage limit interrupted the first verification pass. Status at the time of writing: 13 of 14 claims verified (C08, the "no rolling code / fixed IDs" claim, failed twice and is still unverified), critic done, gap-fill and synthesis pending.
+Multi-agent workflow: eight research agents (Opus, max effort), each with one angle, searching in EN/DE/FR/NL/IT and reading primary sources (Blum manuals and declarations of conformity, FCC/ISED records, patents, library source code, datasheets, forums). A merge agent distilled 14 design-relevant claims; one verifier per claim acted as skeptic and independent fact-checker; a completeness critic requested gap-fill research; a synthesis agent writes the full report. Downloaded sources were kept as local copies for the verifiers. Two agents were blocked by model safeguards on the first run and re-run with neutral wording; a usage limit interrupted the first verification pass. Status at the time of writing: 13 of 14 claims verified (C08, the "no rolling code / fixed IDs" claim, failed twice and is still unverified), critic done, gap-fill and synthesis pending. Checked 2026-12-19: the gap-fill files and the synthesis never arrived, and C08 is still unverified.
 
 ## Condensed findings
 
