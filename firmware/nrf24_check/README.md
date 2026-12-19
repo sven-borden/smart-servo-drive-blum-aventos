@@ -1,0 +1,43 @@
+# nrf24_check: does the nRF24L01 work, and does it hear Blum?
+
+First test for the Stage 1 radio. It runs on the ESP32-C6 dev board with one or two nRF24L01 modules wired as in `docs/stage1-wiring.html` (socket A: CE GPIO22, CSN GPIO18; optional socket B: CE GPIO2, CSN GPIO3; shared SCK 21, MOSI 19, MISO 20).
+
+## Status (2026-12-19)
+
+| What | How it was checked |
+|---|---|
+| ESB frame decoder and CRC (`esb.h`) | Computer-side test: `test/run.sh` passes, 0 false frames in 200 000 random captures |
+| Compiles for the ESP32-C6 | Not yet: this session could not download the esp32 core |
+| Everything on the board | Not yet run |
+
+## Build
+
+Arduino IDE or arduino-cli with the esp32 core 3.x and the RF24 library by TMRh20 (1.4.8 or newer; written against 1.6.2).
+
+```
+arduino-cli lib install RF24
+arduino-cli compile firmware/nrf24_check
+arduino-cli upload -p <port> firmware/nrf24_check
+arduino-cli monitor -p <port> -c baudrate=115200
+```
+
+## Commands
+
+Type in the serial monitor and press Enter.
+
+| Command | What it does | Sends? |
+|---|---|---|
+| `i` | Asks both sockets for their registers. Runs at start-up too. | No |
+| `scan` | Carrier detect over channels 0–125, 100 sweeps. Press the Blum switch during it: channel 4 should light up. | No |
+| `sniff` | Listens on channel 4 and prints every ESB frame with a valid CRC whose address starts with `DD`, with Blum's frame type. Enter stops. | No |
+| `sniff 10` | The same on channel 10, where pairing happens. | No |
+| `any` | Sniff also prints frames with other addresses. | No |
+| `self` | Needs two modules. Each one in turn sends 8 test packets on channel 80 (2480 MHz) at the lowest power; the other reads the NO_ACK bit as it was on air. | Yes, ch 80 |
+
+## How the sniffer works
+
+The chip gets a 2-byte address (`00 AA` in both byte orders, on pipes 0 and 1) that matches the noise and preamble in front of a real frame, and its own CRC is off. It then hands over many 32-byte captures, most of them noise. `esb::decode()` keeps the ones that hold a frame with a 5-byte address and a valid CRC-16, at any bit offset up to 16. The method is Travis Goodspeed's (2011). It has not been tried on these clones: if `scan` shows channel 4 busy at a switch press and `sniff` prints nothing, the method needs another look, not the Blum.
+
+## Why the self-test
+
+Blum's link uses dynamic payloads and acknowledgements. Si24R1 clones of the nRF24L01+ are reported to send the NO_ACK bit inverted in that mode (research note 13 in `docs/plan.md`). The drive would then see every packet from the clone as "no acknowledgement wanted". `self` measures that bit directly: one module sends packets that ask for an acknowledgement and packets that ask for none, and the other module, listening on the first 3 address bytes with its CRC off, reads the control field raw. It also prints in which byte order the address goes on air.
