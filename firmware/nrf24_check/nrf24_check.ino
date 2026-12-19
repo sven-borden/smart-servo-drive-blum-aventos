@@ -23,6 +23,7 @@
 #include <SPI.h>
 #include <RF24.h>
 #include "esb.h"
+#include "self_result.h"
 
 static const uint8_t A_CE = 22, A_CSN = 18;
 static const uint8_t B_CE = 2, B_CSN = 3;
@@ -204,8 +205,6 @@ static void sniffLoop() {
 // A genuine nRF24L01+ sends NO_ACK = 0 when it wants an acknowledgement. Si24R1
 // clones are reported to send it inverted when dynamic payloads are on, which
 // Blum's protocol uses.
-
-struct SelfResult { int heard[2]; int noAck[2]; int airReversed; };
 
 static SelfResult selfOneWay(RF24& tx, RF24& rx) {
   SelfResult res = {{0, 0}, {0, 0}, -1};

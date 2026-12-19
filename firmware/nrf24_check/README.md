@@ -7,7 +7,7 @@ First test for the Stage 1 radio. It runs on the ESP32-C6 dev board with one or 
 | What | How it was checked |
 |---|---|
 | ESB frame decoder and CRC (`esb.h`) | Computer-side test: `test/run.sh` passes, 0 false frames in 200 000 random captures |
-| Compiles for the ESP32-C6 | Not yet: this session could not download the esp32 core |
+| Compiles for the ESP32-C6 | arduino-cli 1.6.0, esp32 core 3.3.13, RF24 1.6.2: no errors, no warnings (290 540 bytes program, 16 000 bytes RAM), checked with the same fix on the owner's Mac |
 | Everything on the board | Not yet run |
 
 ## Build
