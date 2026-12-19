@@ -774,7 +774,7 @@ pre{overflow-x:auto;margin:var(--space-4) 0 0}
 <div class="bc-heading">
   <p class="bc-eyebrow">Smart Servo · Stage 1</p>
   <h1 class="bc-heading__title h1 bc-point">Seven wires and two capacitors put the radio on the ESP32-C6</h1>
-  <p class="bc-heading__lede">The nRF24L01 plugs into a socket on the 6 × 8 cm perfboard, next to the ESP32-C6 dev board, with its antenna past the board edge. A second socket for another module is optional. It lets the firmware check whether your clones handle the acknowledgement bit the way the Blum drive expects.</p>
+  <p class="bc-heading__lede">The nRF24L01 plugs into a socket on the 6 × 8 cm perfboard (22 × 27 holes), next to the ESP32-C6 dev board, with its antenna past the board edge. A second socket for another module is optional. It lets the firmware check whether your clones handle the acknowledgement bit the way the Blum drive expects.</p>
   <p class="caption meta">Draft of 2026-12-19. Pins checked against Espressif's DevKitC-1 header tables and the arduino-esp32 pin map. Not yet built or powered.</p>
 </div>
 
@@ -905,10 +905,10 @@ pre{overflow-x:auto;margin:var(--space-4) 0 0}
 <div class="bc-heading">
   <p class="bc-eyebrow">Perfboard layout</p>
   <h2 class="bc-heading__title h2">The modules hang over the right edge so the antennas stay clear of copper</h2>
-  <p class="bc-heading__lede">Seen from the component side on a 20 × 28 hole board (6 × 8 cm at 2.54 mm pitch; count your own). The wires are drawn as if the board were transparent. If you run them on the copper side, left and right swap when you turn the board over.</p>
+  <p class="bc-heading__lede">Seen from the component side on your 22 × 27 hole board. The wires are drawn as if the board were transparent. If you run them on the copper side, left and right swap when you turn the board over.</p>
 </div>
-<svg class="dia" viewBox="0 0 640 640" role="img" aria-label="Perfboard layout seen from the component side. Two 1 × 16 sockets for the ESP32-C6 on the left, nine holes apart. Socket A for the nRF24L01 on the right edge at rows 13 to 16, socket B below it at rows 20 to 23. Both modules hang over the right edge so their antennas are off the board.">
-<rect class="board" x="30" y="30" width="400" height="560" rx="3"/>
+<svg class="dia" viewBox="0 0 650 610" role="img" aria-label="Perfboard layout seen from the component side. Two 1 × 16 sockets for the ESP32-C6 on the left, nine holes apart. Socket A for the nRF24L01 at columns 19 and 20, rows 13 to 16, socket B below it at rows 20 to 23. Both modules hang over the right edge so their antennas are off the board.">
+<rect class="board" x="30" y="30" width="440" height="540" rx="3"/>
 <circle class="hole" cx="40.0" cy="40.0" r="2.6"/>
 <circle class="hole" cx="40.0" cy="60.0" r="2.6"/>
 <circle class="hole" cx="40.0" cy="80.0" r="2.6"/>
@@ -936,7 +936,6 @@ pre{overflow-x:auto;margin:var(--space-4) 0 0}
 <circle class="hole" cx="40.0" cy="520.0" r="2.6"/>
 <circle class="hole" cx="40.0" cy="540.0" r="2.6"/>
 <circle class="hole" cx="40.0" cy="560.0" r="2.6"/>
-<circle class="hole" cx="40.0" cy="580.0" r="2.6"/>
 <circle class="hole" cx="60.0" cy="40.0" r="2.6"/>
 <circle class="hole" cx="60.0" cy="60.0" r="2.6"/>
 <circle class="hole" cx="60.0" cy="80.0" r="2.6"/>
@@ -964,7 +963,6 @@ pre{overflow-x:auto;margin:var(--space-4) 0 0}
 <circle class="hole" cx="60.0" cy="520.0" r="2.6"/>
 <circle class="hole" cx="60.0" cy="540.0" r="2.6"/>
 <circle class="hole" cx="60.0" cy="560.0" r="2.6"/>
-<circle class="hole" cx="60.0" cy="580.0" r="2.6"/>
 <circle class="hole" cx="80.0" cy="40.0" r="2.6"/>
 <circle class="hole" cx="80.0" cy="60.0" r="2.6"/>
 <circle class="hole" cx="80.0" cy="80.0" r="2.6"/>
@@ -992,7 +990,6 @@ pre{overflow-x:auto;margin:var(--space-4) 0 0}
 <circle class="hole" cx="80.0" cy="520.0" r="2.6"/>
 <circle class="hole" cx="80.0" cy="540.0" r="2.6"/>
 <circle class="hole" cx="80.0" cy="560.0" r="2.6"/>
-<circle class="hole" cx="80.0" cy="580.0" r="2.6"/>
 <circle class="hole" cx="100.0" cy="40.0" r="2.6"/>
 <circle class="hole" cx="100.0" cy="60.0" r="2.6"/>
 <circle class="hole" cx="100.0" cy="80.0" r="2.6"/>
@@ -1020,7 +1017,6 @@ pre{overflow-x:auto;margin:var(--space-4) 0 0}
 <circle class="hole" cx="100.0" cy="520.0" r="2.6"/>
 <circle class="hole" cx="100.0" cy="540.0" r="2.6"/>
 <circle class="hole" cx="100.0" cy="560.0" r="2.6"/>
-<circle class="hole" cx="100.0" cy="580.0" r="2.6"/>
 <circle class="hole" cx="120.0" cy="40.0" r="2.6"/>
 <circle class="hole" cx="120.0" cy="60.0" r="2.6"/>
 <circle class="hole" cx="120.0" cy="80.0" r="2.6"/>
@@ -1048,7 +1044,6 @@ pre{overflow-x:auto;margin:var(--space-4) 0 0}
 <circle class="hole" cx="120.0" cy="520.0" r="2.6"/>
 <circle class="hole" cx="120.0" cy="540.0" r="2.6"/>
 <circle class="hole" cx="120.0" cy="560.0" r="2.6"/>
-<circle class="hole" cx="120.0" cy="580.0" r="2.6"/>
 <circle class="hole" cx="140.0" cy="40.0" r="2.6"/>
 <circle class="hole" cx="140.0" cy="60.0" r="2.6"/>
 <circle class="hole" cx="140.0" cy="80.0" r="2.6"/>
@@ -1076,7 +1071,6 @@ pre{overflow-x:auto;margin:var(--space-4) 0 0}
 <circle class="hole" cx="140.0" cy="520.0" r="2.6"/>
 <circle class="hole" cx="140.0" cy="540.0" r="2.6"/>
 <circle class="hole" cx="140.0" cy="560.0" r="2.6"/>
-<circle class="hole" cx="140.0" cy="580.0" r="2.6"/>
 <circle class="hole" cx="160.0" cy="40.0" r="2.6"/>
 <circle class="hole" cx="160.0" cy="60.0" r="2.6"/>
 <circle class="hole" cx="160.0" cy="80.0" r="2.6"/>
@@ -1104,7 +1098,6 @@ pre{overflow-x:auto;margin:var(--space-4) 0 0}
 <circle class="hole" cx="160.0" cy="520.0" r="2.6"/>
 <circle class="hole" cx="160.0" cy="540.0" r="2.6"/>
 <circle class="hole" cx="160.0" cy="560.0" r="2.6"/>
-<circle class="hole" cx="160.0" cy="580.0" r="2.6"/>
 <circle class="hole" cx="180.0" cy="40.0" r="2.6"/>
 <circle class="hole" cx="180.0" cy="60.0" r="2.6"/>
 <circle class="hole" cx="180.0" cy="80.0" r="2.6"/>
@@ -1132,7 +1125,6 @@ pre{overflow-x:auto;margin:var(--space-4) 0 0}
 <circle class="hole" cx="180.0" cy="520.0" r="2.6"/>
 <circle class="hole" cx="180.0" cy="540.0" r="2.6"/>
 <circle class="hole" cx="180.0" cy="560.0" r="2.6"/>
-<circle class="hole" cx="180.0" cy="580.0" r="2.6"/>
 <circle class="hole" cx="200.0" cy="40.0" r="2.6"/>
 <circle class="hole" cx="200.0" cy="60.0" r="2.6"/>
 <circle class="hole" cx="200.0" cy="80.0" r="2.6"/>
@@ -1160,7 +1152,6 @@ pre{overflow-x:auto;margin:var(--space-4) 0 0}
 <circle class="hole" cx="200.0" cy="520.0" r="2.6"/>
 <circle class="hole" cx="200.0" cy="540.0" r="2.6"/>
 <circle class="hole" cx="200.0" cy="560.0" r="2.6"/>
-<circle class="hole" cx="200.0" cy="580.0" r="2.6"/>
 <circle class="hole" cx="220.0" cy="40.0" r="2.6"/>
 <circle class="hole" cx="220.0" cy="60.0" r="2.6"/>
 <circle class="hole" cx="220.0" cy="80.0" r="2.6"/>
@@ -1188,7 +1179,6 @@ pre{overflow-x:auto;margin:var(--space-4) 0 0}
 <circle class="hole" cx="220.0" cy="520.0" r="2.6"/>
 <circle class="hole" cx="220.0" cy="540.0" r="2.6"/>
 <circle class="hole" cx="220.0" cy="560.0" r="2.6"/>
-<circle class="hole" cx="220.0" cy="580.0" r="2.6"/>
 <circle class="hole" cx="240.0" cy="40.0" r="2.6"/>
 <circle class="hole" cx="240.0" cy="60.0" r="2.6"/>
 <circle class="hole" cx="240.0" cy="80.0" r="2.6"/>
@@ -1216,7 +1206,6 @@ pre{overflow-x:auto;margin:var(--space-4) 0 0}
 <circle class="hole" cx="240.0" cy="520.0" r="2.6"/>
 <circle class="hole" cx="240.0" cy="540.0" r="2.6"/>
 <circle class="hole" cx="240.0" cy="560.0" r="2.6"/>
-<circle class="hole" cx="240.0" cy="580.0" r="2.6"/>
 <circle class="hole" cx="260.0" cy="40.0" r="2.6"/>
 <circle class="hole" cx="260.0" cy="60.0" r="2.6"/>
 <circle class="hole" cx="260.0" cy="80.0" r="2.6"/>
@@ -1244,7 +1233,6 @@ pre{overflow-x:auto;margin:var(--space-4) 0 0}
 <circle class="hole" cx="260.0" cy="520.0" r="2.6"/>
 <circle class="hole" cx="260.0" cy="540.0" r="2.6"/>
 <circle class="hole" cx="260.0" cy="560.0" r="2.6"/>
-<circle class="hole" cx="260.0" cy="580.0" r="2.6"/>
 <circle class="hole" cx="280.0" cy="40.0" r="2.6"/>
 <circle class="hole" cx="280.0" cy="60.0" r="2.6"/>
 <circle class="hole" cx="280.0" cy="80.0" r="2.6"/>
@@ -1272,7 +1260,6 @@ pre{overflow-x:auto;margin:var(--space-4) 0 0}
 <circle class="hole" cx="280.0" cy="520.0" r="2.6"/>
 <circle class="hole" cx="280.0" cy="540.0" r="2.6"/>
 <circle class="hole" cx="280.0" cy="560.0" r="2.6"/>
-<circle class="hole" cx="280.0" cy="580.0" r="2.6"/>
 <circle class="hole" cx="300.0" cy="40.0" r="2.6"/>
 <circle class="hole" cx="300.0" cy="60.0" r="2.6"/>
 <circle class="hole" cx="300.0" cy="80.0" r="2.6"/>
@@ -1300,7 +1287,6 @@ pre{overflow-x:auto;margin:var(--space-4) 0 0}
 <circle class="hole" cx="300.0" cy="520.0" r="2.6"/>
 <circle class="hole" cx="300.0" cy="540.0" r="2.6"/>
 <circle class="hole" cx="300.0" cy="560.0" r="2.6"/>
-<circle class="hole" cx="300.0" cy="580.0" r="2.6"/>
 <circle class="hole" cx="320.0" cy="40.0" r="2.6"/>
 <circle class="hole" cx="320.0" cy="60.0" r="2.6"/>
 <circle class="hole" cx="320.0" cy="80.0" r="2.6"/>
@@ -1328,7 +1314,6 @@ pre{overflow-x:auto;margin:var(--space-4) 0 0}
 <circle class="hole" cx="320.0" cy="520.0" r="2.6"/>
 <circle class="hole" cx="320.0" cy="540.0" r="2.6"/>
 <circle class="hole" cx="320.0" cy="560.0" r="2.6"/>
-<circle class="hole" cx="320.0" cy="580.0" r="2.6"/>
 <circle class="hole" cx="340.0" cy="40.0" r="2.6"/>
 <circle class="hole" cx="340.0" cy="60.0" r="2.6"/>
 <circle class="hole" cx="340.0" cy="80.0" r="2.6"/>
@@ -1356,7 +1341,6 @@ pre{overflow-x:auto;margin:var(--space-4) 0 0}
 <circle class="hole" cx="340.0" cy="520.0" r="2.6"/>
 <circle class="hole" cx="340.0" cy="540.0" r="2.6"/>
 <circle class="hole" cx="340.0" cy="560.0" r="2.6"/>
-<circle class="hole" cx="340.0" cy="580.0" r="2.6"/>
 <circle class="hole" cx="360.0" cy="40.0" r="2.6"/>
 <circle class="hole" cx="360.0" cy="60.0" r="2.6"/>
 <circle class="hole" cx="360.0" cy="80.0" r="2.6"/>
@@ -1384,7 +1368,6 @@ pre{overflow-x:auto;margin:var(--space-4) 0 0}
 <circle class="hole" cx="360.0" cy="520.0" r="2.6"/>
 <circle class="hole" cx="360.0" cy="540.0" r="2.6"/>
 <circle class="hole" cx="360.0" cy="560.0" r="2.6"/>
-<circle class="hole" cx="360.0" cy="580.0" r="2.6"/>
 <circle class="hole" cx="380.0" cy="40.0" r="2.6"/>
 <circle class="hole" cx="380.0" cy="60.0" r="2.6"/>
 <circle class="hole" cx="380.0" cy="80.0" r="2.6"/>
@@ -1412,7 +1395,6 @@ pre{overflow-x:auto;margin:var(--space-4) 0 0}
 <circle class="hole" cx="380.0" cy="520.0" r="2.6"/>
 <circle class="hole" cx="380.0" cy="540.0" r="2.6"/>
 <circle class="hole" cx="380.0" cy="560.0" r="2.6"/>
-<circle class="hole" cx="380.0" cy="580.0" r="2.6"/>
 <circle class="hole" cx="400.0" cy="40.0" r="2.6"/>
 <circle class="hole" cx="400.0" cy="60.0" r="2.6"/>
 <circle class="hole" cx="400.0" cy="80.0" r="2.6"/>
@@ -1440,7 +1422,6 @@ pre{overflow-x:auto;margin:var(--space-4) 0 0}
 <circle class="hole" cx="400.0" cy="520.0" r="2.6"/>
 <circle class="hole" cx="400.0" cy="540.0" r="2.6"/>
 <circle class="hole" cx="400.0" cy="560.0" r="2.6"/>
-<circle class="hole" cx="400.0" cy="580.0" r="2.6"/>
 <circle class="hole" cx="420.0" cy="40.0" r="2.6"/>
 <circle class="hole" cx="420.0" cy="60.0" r="2.6"/>
 <circle class="hole" cx="420.0" cy="80.0" r="2.6"/>
@@ -1468,19 +1449,73 @@ pre{overflow-x:auto;margin:var(--space-4) 0 0}
 <circle class="hole" cx="420.0" cy="520.0" r="2.6"/>
 <circle class="hole" cx="420.0" cy="540.0" r="2.6"/>
 <circle class="hole" cx="420.0" cy="560.0" r="2.6"/>
-<circle class="hole" cx="420.0" cy="580.0" r="2.6"/>
+<circle class="hole" cx="440.0" cy="40.0" r="2.6"/>
+<circle class="hole" cx="440.0" cy="60.0" r="2.6"/>
+<circle class="hole" cx="440.0" cy="80.0" r="2.6"/>
+<circle class="hole" cx="440.0" cy="100.0" r="2.6"/>
+<circle class="hole" cx="440.0" cy="120.0" r="2.6"/>
+<circle class="hole" cx="440.0" cy="140.0" r="2.6"/>
+<circle class="hole" cx="440.0" cy="160.0" r="2.6"/>
+<circle class="hole" cx="440.0" cy="180.0" r="2.6"/>
+<circle class="hole" cx="440.0" cy="200.0" r="2.6"/>
+<circle class="hole" cx="440.0" cy="220.0" r="2.6"/>
+<circle class="hole" cx="440.0" cy="240.0" r="2.6"/>
+<circle class="hole" cx="440.0" cy="260.0" r="2.6"/>
+<circle class="hole" cx="440.0" cy="280.0" r="2.6"/>
+<circle class="hole" cx="440.0" cy="300.0" r="2.6"/>
+<circle class="hole" cx="440.0" cy="320.0" r="2.6"/>
+<circle class="hole" cx="440.0" cy="340.0" r="2.6"/>
+<circle class="hole" cx="440.0" cy="360.0" r="2.6"/>
+<circle class="hole" cx="440.0" cy="380.0" r="2.6"/>
+<circle class="hole" cx="440.0" cy="400.0" r="2.6"/>
+<circle class="hole" cx="440.0" cy="420.0" r="2.6"/>
+<circle class="hole" cx="440.0" cy="440.0" r="2.6"/>
+<circle class="hole" cx="440.0" cy="460.0" r="2.6"/>
+<circle class="hole" cx="440.0" cy="480.0" r="2.6"/>
+<circle class="hole" cx="440.0" cy="500.0" r="2.6"/>
+<circle class="hole" cx="440.0" cy="520.0" r="2.6"/>
+<circle class="hole" cx="440.0" cy="540.0" r="2.6"/>
+<circle class="hole" cx="440.0" cy="560.0" r="2.6"/>
+<circle class="hole" cx="460.0" cy="40.0" r="2.6"/>
+<circle class="hole" cx="460.0" cy="60.0" r="2.6"/>
+<circle class="hole" cx="460.0" cy="80.0" r="2.6"/>
+<circle class="hole" cx="460.0" cy="100.0" r="2.6"/>
+<circle class="hole" cx="460.0" cy="120.0" r="2.6"/>
+<circle class="hole" cx="460.0" cy="140.0" r="2.6"/>
+<circle class="hole" cx="460.0" cy="160.0" r="2.6"/>
+<circle class="hole" cx="460.0" cy="180.0" r="2.6"/>
+<circle class="hole" cx="460.0" cy="200.0" r="2.6"/>
+<circle class="hole" cx="460.0" cy="220.0" r="2.6"/>
+<circle class="hole" cx="460.0" cy="240.0" r="2.6"/>
+<circle class="hole" cx="460.0" cy="260.0" r="2.6"/>
+<circle class="hole" cx="460.0" cy="280.0" r="2.6"/>
+<circle class="hole" cx="460.0" cy="300.0" r="2.6"/>
+<circle class="hole" cx="460.0" cy="320.0" r="2.6"/>
+<circle class="hole" cx="460.0" cy="340.0" r="2.6"/>
+<circle class="hole" cx="460.0" cy="360.0" r="2.6"/>
+<circle class="hole" cx="460.0" cy="380.0" r="2.6"/>
+<circle class="hole" cx="460.0" cy="400.0" r="2.6"/>
+<circle class="hole" cx="460.0" cy="420.0" r="2.6"/>
+<circle class="hole" cx="460.0" cy="440.0" r="2.6"/>
+<circle class="hole" cx="460.0" cy="460.0" r="2.6"/>
+<circle class="hole" cx="460.0" cy="480.0" r="2.6"/>
+<circle class="hole" cx="460.0" cy="500.0" r="2.6"/>
+<circle class="hole" cx="460.0" cy="520.0" r="2.6"/>
+<circle class="hole" cx="460.0" cy="540.0" r="2.6"/>
+<circle class="hole" cx="460.0" cy="560.0" r="2.6"/>
 <text class="t-g" x="40.0" y="22" text-anchor="middle">1</text>
 <text class="t-g" x="120.0" y="22" text-anchor="middle">5</text>
 <text class="t-g" x="220.0" y="22" text-anchor="middle">10</text>
 <text class="t-g" x="320.0" y="22" text-anchor="middle">15</text>
 <text class="t-g" x="420.0" y="22" text-anchor="middle">20</text>
+<text class="t-g" x="460.0" y="22" text-anchor="middle">22</text>
 <text class="t-g" x="22" y="44.0" text-anchor="end">1</text>
 <text class="t-g" x="22" y="124.0" text-anchor="end">5</text>
 <text class="t-g" x="22" y="224.0" text-anchor="end">10</text>
 <text class="t-g" x="22" y="324.0" text-anchor="end">15</text>
 <text class="t-g" x="22" y="424.0" text-anchor="end">20</text>
 <text class="t-g" x="22" y="524.0" text-anchor="end">25</text>
-<text class="t-g" x="22" y="584.0" text-anchor="end">28</text>
+<text class="t-g" x="22" y="564.0" text-anchor="end">27</text>
 <rect class="ghost" x="64.0" y="110.0" width="212.0" height="450.0" rx="4"/>
 <text class="t-s" x="170.0" y="138.0" text-anchor="middle">ESP32-C6 board</text>
 <text class="t-s" x="170.0" y="154.0" text-anchor="middle">module and antenna this end</text>
@@ -1531,47 +1566,47 @@ pre{overflow-x:auto;margin:var(--space-4) 0 0}
 <text class="t-p" x="248.0" y="344.0" text-anchor="end">20</text>
 <text class="t-p" x="248.0" y="364.0" text-anchor="end">19</text>
 <text class="t-p" x="248.0" y="384.0" text-anchor="end">18</text>
-<rect class="mod lead" x="348.0" y="250.9448818897638" width="228.3464566929134" height="118.11023622047244" rx="2"/>
-<rect class="ant" x="501.3464566929134" y="258.9448818897638" width="66" height="102.11023622047244" rx="2"/>
-<text class="t-s" x="534.3464566929134" y="314.0" text-anchor="middle">antenna</text>
-<text class="t-h2" x="434.0" y="270.9448818897638">Module A</text>
-<rect class="sock" x="352.0" y="272.0" width="36" height="76" rx="2"/>
-<circle class="pinf" cx="360.0" cy="280.0" r="3.2"/><circle class="pinf" cx="380.0" cy="280.0" r="3.2"/>
-<circle class="pinf" cx="360.0" cy="300.0" r="3.2"/><circle class="pinf" cx="380.0" cy="300.0" r="3.2"/>
-<circle class="pinf" cx="360.0" cy="320.0" r="3.2"/><circle class="pinf" cx="380.0" cy="320.0" r="3.2"/>
-<circle class="pinf" cx="360.0" cy="340.0" r="3.2"/><circle class="pinf" cx="380.0" cy="340.0" r="3.2"/>
-<rect class="mod" x="348.0" y="390.9448818897638" width="228.3464566929134" height="118.11023622047244" rx="2"/>
-<rect class="ant" x="501.3464566929134" y="398.9448818897638" width="66" height="102.11023622047244" rx="2"/>
-<text class="t-s" x="534.3464566929134" y="454.0" text-anchor="middle">antenna</text>
+<rect class="mod lead" x="388.0" y="250.9448818897638" width="228.3464566929134" height="118.11023622047244" rx="2"/>
+<rect class="ant" x="541.3464566929134" y="258.9448818897638" width="66" height="102.11023622047244" rx="2"/>
+<text class="t-s" x="574.3464566929134" y="314.0" text-anchor="middle">antenna</text>
+<text class="t-h2" x="474.0" y="270.9448818897638">Module A</text>
+<rect class="sock" x="392.0" y="272.0" width="36" height="76" rx="2"/>
+<circle class="pinf" cx="400.0" cy="280.0" r="3.2"/><circle class="pinf" cx="420.0" cy="280.0" r="3.2"/>
+<circle class="pinf" cx="400.0" cy="300.0" r="3.2"/><circle class="pinf" cx="420.0" cy="300.0" r="3.2"/>
+<circle class="pinf" cx="400.0" cy="320.0" r="3.2"/><circle class="pinf" cx="420.0" cy="320.0" r="3.2"/>
+<circle class="pinf" cx="400.0" cy="340.0" r="3.2"/><circle class="pinf" cx="420.0" cy="340.0" r="3.2"/>
+<rect class="mod" x="388.0" y="390.9448818897638" width="228.3464566929134" height="118.11023622047244" rx="2"/>
+<rect class="ant" x="541.3464566929134" y="398.9448818897638" width="66" height="102.11023622047244" rx="2"/>
+<text class="t-s" x="574.3464566929134" y="454.0" text-anchor="middle">antenna</text>
 <text class="t-s" x="280.0" y="525.0551181102362">Optional socket B: wires in the table</text>
-<rect class="sock" x="352.0" y="412.0" width="36" height="76" rx="2"/>
-<circle class="pinf" cx="360.0" cy="420.0" r="3.2"/><circle class="pinf" cx="380.0" cy="420.0" r="3.2"/>
-<circle class="pinf" cx="360.0" cy="440.0" r="3.2"/><circle class="pinf" cx="380.0" cy="440.0" r="3.2"/>
-<circle class="pinf" cx="360.0" cy="460.0" r="3.2"/><circle class="pinf" cx="380.0" cy="460.0" r="3.2"/>
-<circle class="pinf" cx="360.0" cy="480.0" r="3.2"/><circle class="pinf" cx="380.0" cy="480.0" r="3.2"/>
-<line class="edge" x1="430" y1="16" x2="430" y2="604"/>
-<text class="t-s" x="436" y="600">board edge</text>
-<polyline class="wire w-pwr" points="80.0,200.0 80.0,180.0 380.0,180.0 380.0,220.0"/>
-<polyline class="trail w-pwr" points="380.0,220.0 380.0,280.0"/>
-<polyline class="wire" points="260.0,200.0 360.0,200.0 360.0,220.0"/>
-<polyline class="trail" points="360.0,220.0 360.0,280.0"/>
-<polyline class="wire" points="260.0,300.0 360.0,300.0"/>
-<polyline class="wire" points="260.0,320.0 360.0,320.0"/>
-<polyline class="wire" points="260.0,340.0 360.0,340.0"/>
-<polyline class="wire" points="260.0,360.0 400.0,360.0 400.0,320.0 380.0,320.0"/>
-<polyline class="wire" points="260.0,380.0 420.0,380.0 420.0,300.0 380.0,300.0"/>
+<rect class="sock" x="392.0" y="412.0" width="36" height="76" rx="2"/>
+<circle class="pinf" cx="400.0" cy="420.0" r="3.2"/><circle class="pinf" cx="420.0" cy="420.0" r="3.2"/>
+<circle class="pinf" cx="400.0" cy="440.0" r="3.2"/><circle class="pinf" cx="420.0" cy="440.0" r="3.2"/>
+<circle class="pinf" cx="400.0" cy="460.0" r="3.2"/><circle class="pinf" cx="420.0" cy="460.0" r="3.2"/>
+<circle class="pinf" cx="400.0" cy="480.0" r="3.2"/><circle class="pinf" cx="420.0" cy="480.0" r="3.2"/>
+<line class="edge" x1="470" y1="16" x2="470" y2="584"/>
+<text class="t-s" x="476" y="580">board edge</text>
+<polyline class="wire w-pwr" points="80.0,200.0 80.0,180.0 420.0,180.0 420.0,220.0"/>
+<polyline class="trail w-pwr" points="420.0,220.0 420.0,280.0"/>
+<polyline class="wire" points="260.0,200.0 400.0,200.0 400.0,220.0"/>
+<polyline class="trail" points="400.0,220.0 400.0,280.0"/>
+<polyline class="wire" points="260.0,300.0 400.0,300.0"/>
+<polyline class="wire" points="260.0,320.0 400.0,320.0"/>
+<polyline class="wire" points="260.0,340.0 400.0,340.0"/>
+<polyline class="wire" points="260.0,360.0 440.0,360.0 440.0,320.0 420.0,320.0"/>
+<polyline class="wire" points="260.0,380.0 460.0,380.0 460.0,300.0 420.0,300.0"/>
 <text class="t-s" x="282.0" y="296.0">CE</text>
 <text class="t-s" x="282.0" y="316.0">SCK</text>
 <text class="t-s" x="282.0" y="336.0">MISO</text>
 <text class="t-s" x="282.0" y="356.0">MOSI</text>
 <text class="t-s" x="282.0" y="376.0">CSN</text>
-<rect class="cap" x="354.0" y="214.0" width="32" height="12" rx="3"/>
-<text class="t-p" x="396.0" y="224.0">10 µF</text>
-<rect class="cap" x="354.0" y="234.0" width="32" height="12" rx="3"/>
-<text class="t-p" x="396.0" y="244.0">100 nF</text>
+<rect class="cap" x="394.0" y="214.0" width="32" height="12" rx="3"/>
+<text class="t-p" x="436.0" y="224.0">10 µF</text>
+<rect class="cap" x="394.0" y="234.0" width="32" height="12" rx="3"/>
+<text class="t-p" x="436.0" y="244.0">100 nF</text>
 <text class="t-s" x="282.0" y="224.0">+ leg to VCC</text>
 </svg>
-<p class="caption">Wine red is 3.3 V. The thick short lines are solder trails that join the capacitors to the socket pins: column 17 is GND, column 18 is VCC. Wires may pass under the modules, which sit about 8 mm above the board.</p>
+<p class="caption">Wine red is 3.3 V. The thick short lines are solder trails that join the capacitors to the socket pins: column 19 is GND, column 20 is VCC. Wires may pass under the modules, which sit about 8 mm above the board.</p>
 </section>
 
 <section>
@@ -1599,7 +1634,7 @@ pre{overflow-x:auto;margin:var(--space-4) 0 0}
 </div>
 <ol class="bc-steps">
 <li class="bc-step"><p class="bc-step__n">Step 1</p><h3 class="bc-step__title">Place the ESP32 sockets</h3><p class="bc-step__text">Push both 1 × 16 sockets onto the ESP32 board, set the board on the perfboard with the USB end at the bottom, and solder the sockets. The board sets their spacing for you.</p></li>
-<li class="bc-step"><p class="bc-step__n">Step 2</p><h3 class="bc-step__title">Place the nRF socket</h3><p class="bc-step__text">Solder the 2 × 4 socket at columns 17–18, rows 13–16, so a plugged-in module points right and its antenna end is past the board edge.</p></li>
+<li class="bc-step"><p class="bc-step__n">Step 2</p><h3 class="bc-step__title">Place the nRF socket</h3><p class="bc-step__text">Solder the 2 × 4 socket at columns 19–20, rows 13–16, so a plugged-in module points right and its antenna end is past the board edge.</p></li>
 <li class="bc-step"><p class="bc-step__n">Step 3</p><h3 class="bc-step__title">Fit the capacitors</h3><p class="bc-step__text">10 µF and 100 nF between the socket's VCC and GND columns, with short solder trails to the pins. Check the + leg of the electrolytic goes to VCC.</p></li>
 <li class="bc-step"><p class="bc-step__n">Step 4</p><h3 class="bc-step__title">Run the seven wires</h3><p class="bc-step__text">Seven wires, following the wiring table and matching the GPIO numbers printed on your board. The 3V3 wire may run under the ESP32 board.</p></li>
 <li class="bc-step"><p class="bc-step__n">Step 5</p><h3 class="bc-step__title">Measure with nothing plugged in</h3><p class="bc-step__text">With a multimeter, check 3V3 to GND is not a short, and that each socket pin connects to its header pin and to nothing next to it.</p></li>
