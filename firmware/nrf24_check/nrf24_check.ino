@@ -1,18 +1,21 @@
 /*
  * nrf24_check: first test of the nRF24L01 modules on the ESP32-C6 perfboard.
  *
- * Board:   ESP32-C6 dev board (DevKitC-1 pinout), native USB port, 115200 baud.
+ * Board:   MuseLab nanoESP32-C6. Plug USB into the port marked ESP32C6 (native USB),
+ *          not the one marked CH343. 115200 baud.
  * Library: RF24 by TMRh20 (1.4.8 or newer; written against 1.6.2).
  * Wiring:  docs/stage1-wiring.html
  *
- *   Socket A (the module that will talk to the drive): CE GPIO22, CSN GPIO18
- *   Socket B (optional second module, for the self-test): CE GPIO2, CSN GPIO3
- *   Both: SCK GPIO21, MOSI GPIO19, MISO GPIO20, 3.3 V, GND. IRQ not connected.
+ *   Module A (soldered next to the right header): CE GPIO1, CSN GPIO7,
+ *     SCK GPIO10, MOSI GPIO0, MISO GPIO11, 3V3, GND. IRQ not connected.
+ *   Module B (optional, only for "self"): CE GPIO22, CSN GPIO23, same SPI wires.
+ *   All on the right header, away from GPIO12/13 (native USB) and the strapping
+ *   pins 4, 5, 8, 9, 15.
  *
  * Type a command in the serial monitor and press Enter:
  *
  *   i          Is each module there, and what does it report?
- *   scan       Which 2.4 GHz channels are busy (both modules' carrier detect)
+ *   scan       Which 2.4 GHz channels are busy (carrier detect)
  *   sniff      Listen for Blum frames on channel 4 and print them (Enter stops)
  *   sniff 10   The same on channel 10, the pairing channel
  *   any        Sniff: also print frames whose address does not start with 0xDD
@@ -25,8 +28,9 @@
 #include "esb.h"
 #include "self_result.h"
 
-static const uint8_t A_CE = 22, A_CSN = 18;
-static const uint8_t B_CE = 2, B_CSN = 3;
+static const uint8_t A_CE = 1, A_CSN = 7;
+static const uint8_t B_CE = 22, B_CSN = 23;
+static const uint8_t PIN_SCK = 10, PIN_MISO = 11, PIN_MOSI = 0;
 static const uint32_t SPI_HZ = 4000000;   // 4 MHz: safe with hand-wired perfboard leads
 
 static const uint8_t SELF_CH = 80;        // 2480 MHz: inside the 2.4 GHz band, away from Blum (4, 10) and Wi-Fi 1-11
@@ -64,7 +68,7 @@ static const char* blumType(uint8_t t) {
 
 // Puts a module back into a known state. Returns false if it does not answer.
 static bool fresh(RF24& r) {
-  if (!r.begin()) return false;
+  if (!r.begin(&SPI)) return false;   // SPI is started once in setup() on our own pins
   r.setPALevel(RF24_PA_MIN);
   r.setDataRate(RF24_1MBPS);
   return r.isChipConnected();
@@ -79,9 +83,9 @@ static void idleAll() {
 // ---------- i: info ----------
 
 static void infoOne(RF24& r, const char* name, bool ok) {
-  Serial.printf("\nSocket %s: ", name);
+  Serial.printf("\nModule %s: ", name);
   if (!ok) {
-    Serial.println("no answer. Empty socket, a wiring fault, or no 3.3 V.");
+    Serial.println("no answer. No module there, a wiring fault, or no 3.3 V.");
     return;
   }
   Serial.println(r.isPVariant()
@@ -96,8 +100,8 @@ static void infoOne(RF24& r, const char* name, bool ok) {
 static void cmdInfo() {
   okA = fresh(radioA);
   okB = fresh(radioB);
-  infoOne(radioA, "A (CE 22, CSN 18)", okA);
-  infoOne(radioB, "B (CE 2, CSN 3)", okB);
+  infoOne(radioA, "A (CE 1, CSN 7)", okA);
+  infoOne(radioB, "B (CE 22, CSN 23), optional", okB);
   idleAll();
   Serial.println("\nThe chip type cannot be read from a register: \"self\" checks how a clone behaves.");
 }
@@ -265,7 +269,7 @@ static SelfResult selfOneWay(RF24& tx, RF24& rx) {
 static void reportSelf(const char* txName, const char* rxName, const SelfResult& r) {
   Serial.printf("\n%s sends, %s listens:\n", txName, rxName);
   if (!r.heard[0] && !r.heard[1]) {
-    Serial.println("  Nothing heard. Check both sockets (type i); keep the antennas 2-10 cm apart.");
+    Serial.println("  Nothing heard. Check both modules (type i); keep the antennas 2-10 cm apart.");
     return;
   }
   Serial.printf("  Asking for an acknowledgement: heard %d, NO_ACK bit set in %d\n", r.heard[0], r.noAck[0]);
@@ -287,7 +291,7 @@ static void cmdSelf() {
   okA = fresh(radioA);
   okB = fresh(radioB);
   if (!okA || !okB) {
-    Serial.println("The self-test needs a module in both sockets. Type i to see which one is missing.");
+    Serial.println("The self-test needs two modules (A and B). Type i to see which one is missing.");
     idleAll();
     return;
   }
@@ -297,7 +301,7 @@ static void cmdSelf() {
   reportSelf("Module A", "module B", ab);
   reportSelf("Module B", "module A", ba);
   idleAll();
-  Serial.println("\nSwap modules into socket B to test each one; the module in socket A is the one that counts.");
+  Serial.println("\nModule A is the one that will talk to the drive: its result is the one that counts.");
 }
 
 // ---------- main ----------
@@ -327,7 +331,7 @@ static void handle(String cmd) {
 }
 
 void setup() {
-  // Both chip selects high before the bus is used, so an empty or idle socket stays off the bus.
+  // Both chip selects high before the bus is used, so an idle module stays off the bus.
   pinMode(A_CSN, OUTPUT); digitalWrite(A_CSN, HIGH);
   pinMode(B_CSN, OUTPUT); digitalWrite(B_CSN, HIGH);
   pinMode(A_CE, OUTPUT); digitalWrite(A_CE, LOW);
@@ -335,7 +339,7 @@ void setup() {
   Serial.begin(115200);
   uint32_t t0 = millis();
   while (!Serial && millis() - t0 < 3000) delay(10);
-  SPI.begin();   // default ESP32-C6 pins: SCK 21, MISO 20, MOSI 19
+  SPI.begin(PIN_SCK, PIN_MISO, PIN_MOSI);
   Serial.println("\nnrf24_check: nRF24L01 test for the Blum auto-close project.");
   cmdInfo();
   Serial.println("\nCommands: i, scan, sniff, sniff <channel>, any, self");

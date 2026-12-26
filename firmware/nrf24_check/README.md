@@ -1,13 +1,13 @@
 # nrf24_check: does the nRF24L01 work, and does it hear Blum?
 
-First test for the Stage 1 radio. It runs on the ESP32-C6 dev board with one or two nRF24L01 modules wired as in `docs/stage1-wiring.html` (socket A: CE GPIO22, CSN GPIO18; optional socket B: CE GPIO2, CSN GPIO3; shared SCK 21, MOSI 19, MISO 20).
+First test for the Stage 1 radio. It runs on the MuseLab nanoESP32-C6 with the nRF24L01 wired as in `docs/stage1-wiring.html`: CE GPIO1, CSN GPIO7, SCK GPIO10, MOSI GPIO0, MISO GPIO11, all on the board's right header. An optional second module for `self`: CE GPIO22, CSN GPIO23, same SPI wires. Plug USB into the port marked ESP32C6, not CH343.
 
 ## Status (2026-12-19)
 
 | What | How it was checked |
 |---|---|
 | ESB frame decoder and CRC (`esb.h`) | Computer-side test: `test/run.sh` passes, 0 false frames in 200 000 random captures |
-| Compiles for the ESP32-C6 | arduino-cli 1.6.0, esp32 core 3.3.13, RF24 1.6.2: no errors, no warnings (290 540 bytes program, 16 000 bytes RAM), checked with the same fix on the owner's Mac |
+| Compiles for the ESP32-C6 | Earlier pins compiled clean on the owner's Mac (arduino-cli 1.6.0, esp32 core 3.3.13, RF24 1.6.2). The pin change of 2026-12-26 is not recompiled yet |
 | Everything on the board | Not yet run |
 
 ## Build
