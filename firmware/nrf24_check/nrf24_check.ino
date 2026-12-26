@@ -46,8 +46,8 @@
 static const uint8_t A_CE = 1, A_CSN = 7;
 static const uint8_t B_CE = 22, B_CSN = 23;
 static const uint8_t PIN_SCK = 10, PIN_MISO = 11, PIN_MOSI = 0;
-static const uint8_t BOOT_PIN = 9;
 static const uint32_t SPI_HZ = 4000000;   // 4 MHz: safe with hand-wired perfboard leads
+// BOOT_PIN (GPIO9, the BOOT button) comes from the esp32 core.
 
 static const uint8_t SELF_CH = 80;        // 2480 MHz: inside the 2.4 GHz band, away from Blum (4, 10) and Wi-Fi 1-11
 
