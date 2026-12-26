@@ -1,7 +1,9 @@
-// Computer-side test of esb.h, the frame decoder the sniffer uses.
+// Computer-side test of esb.h (the sniffer's frame decoder) and cabinet.h
+// (the cabinet test's bookkeeping).
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include "../cabinet.h"
 #include "../esb.h"
 
 static int failures = 0;
@@ -31,6 +33,19 @@ int main() {
     }
   }
 
+  // Pipe 1 of the sniffer matches "AA DD" on air, so its capture starts at the
+  // second address byte; the sketch puts DD back in front before decoding.
+  {
+    uint8_t air[40];
+    esb::encode(air, sizeof air, 0, addr, 5, pl, 13, 1, false);
+    uint8_t buf[33];
+    buf[0] = 0xDD;
+    std::memcpy(buf + 1, air + 1, 32);
+    esb::Frame f;
+    CHECK(esb::decode(buf, 33, f, 5, 0, 0xDD));
+    CHECK(f.len == 13 && std::memcmp(f.payload, pl, 13) == 0);
+  }
+
   // A 3-byte address (what the self-test listens on) and an empty ACK frame.
   {
     uint8_t raw[32];
@@ -50,21 +65,63 @@ int main() {
     CHECK(esb::decode(raw, 32, f, 5, 8, -1));
   }
 
-  // Random noise: count CRC false positives with the 0xDD filter (expected ~0).
+  // Random noise: CRC false positives. With the 0xDD filter about none; with
+  // any address and 17 bit offsets (pipes 0 and 2 of the sniffer) about one in
+  // 8,000 captures, which is why such addresses must repeat to count.
   {
     std::srand(1);
-    int hits = 0;
+    int hitsDD = 0, hitsAny = 0;
+    cab::AddrBook book;
+    book.clear();
     for (int i = 0; i < 200000; i++) {
       uint8_t raw[32];
       for (auto& b : raw) b = (uint8_t)std::rand();
       esb::Frame f;
-      if (esb::decode(raw, 32, f, 5, 8, 0xDD)) hits++;
+      if (esb::decode(raw, 32, f, 5, 8, 0xDD)) hitsDD++;
+      if (esb::decode(raw, 32, f, 5, 16, -1)) {
+        hitsAny++;
+        book.note(f.addr);
+      }
     }
-    std::printf("noise false positives: %d in 200000 captures\n", hits);
-    CHECK(hits <= 2);
+    std::printf("noise false positives in 200000 captures: %d with DD, %d with any address (%d repeated)\n", hitsDD,
+                hitsAny, book.repeated());
+    CHECK(hitsDD <= 2);
+    CHECK(hitsAny < 60);
+    CHECK(book.repeated() == 0);
+  }
+
+  // cabinet.h: prompt windows, the detector verdict, the channel choice.
+  {
+    const uint16_t prompts[2] = {6, 24};
+    CHECK(cab::nearPrompt(4999, prompts, 2) == -1);
+    CHECK(cab::nearPrompt(5000, prompts, 2) == 0);
+    CHECK(cab::nearPrompt(12000, prompts, 2) == 0);
+    CHECK(cab::nearPrompt(12001, prompts, 2) == -1);
+    CHECK(cab::nearPrompt(23500, prompts, 2) == 1);
+    CHECK(cab::channelIndex(52) == 2 && cab::channelIndex(5) == -1);
+
+    cab::Win w = {10, 2000000, 0, 0};          // 10 events in 2 s of listening
+    CHECK(!cab::energyNear(w, 3.0));          // 6 expected: not enough above
+    w.events = 20;
+    CHECK(cab::energyNear(w, 3.0));           // 20 vs 6 + 3*2.4 + 3 = 16.3
+    w.dwellUs = 100000;
+    CHECK(!cab::energyNear(w, 0.0));          // too little listening for a verdict
+
+    double quiet[3] = {1, 1, 1};
+    cab::StepStats s;
+    s.clear();
+    CHECK(cab::bestChannel(s, quiet, 2, 0) == 0);            // nothing anywhere: the fallback
+    s.near[1][2].other = 3;
+    CHECK(cab::bestChannel(s, quiet, 2, 0) == 2);            // other-address frames on ch 52
+    s.near[0][1].blum = 1;
+    CHECK(cab::bestChannel(s, quiet, 2, 0) == 1);            // a Blum frame beats them
+    s.clear();
+    s.near[0][2] = {40, 2000000, 0, 0};
+    s.away[2] = {10, 10000000, 0, 0};
+    CHECK(cab::bestChannel(s, quiet, 2, 0) == 2);            // only the detector points at ch 52
   }
 
   if (failures) { std::fprintf(stderr, "%d failure(s)\n", failures); return 1; }
-  std::puts("esb: passed");
+  std::puts("esb and cabinet: passed");
   return 0;
 }

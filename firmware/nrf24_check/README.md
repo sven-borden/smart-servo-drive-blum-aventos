@@ -1,71 +1,117 @@
 # nrf24_check: does the nRF24L01 work, and does it hear Blum?
 
-First test for the Stage 1 radio. It runs on the MuseLab nanoESP32-C6 with the nRF24L01 wired as in `docs/stage1-wiring.html`: CE GPIO1, CSN GPIO7, SCK GPIO10, MOSI GPIO0, MISO GPIO11, all on the board's right header. An optional second module for `self`: CE GPIO22, CSN GPIO23, same SPI wires. Plug USB into the port marked ESP32C6, not CH343.
+Stage 1 radio test. It runs on the MuseLab nanoESP32-C6 with the nRF24L01 wired as in `docs/stage1-wiring.html`: CE GPIO1, CSN GPIO7, SCK GPIO10, MOSI GPIO0, MISO GPIO11, all on the board's right header. An optional second module for `self`: CE GPIO22, CSN GPIO23, same SPI wires. Plug USB into the port marked ESP32C6, not CH343.
 
-## Status (2026-12-19)
+Its main job is the **cabinet test**: a guided run of about 4 minutes at the Blum cabinet, driven from a phone, that records enough to tell afterwards why it heard what it heard, without going back.
+
+## Status (2026-12-26)
 
 | What | How it was checked |
 |---|---|
-| ESB frame decoder and CRC (`esb.h`) | Computer-side test: `test/run.sh` passes, 0 false frames in 200 000 random captures |
-| Compiles for the ESP32-C6 | ffb21f8 on the owner's Mac: no errors or warnings with --warnings all, 1 107 289 bytes program (52 %), 53 496 bytes RAM (arduino-cli 1.6.0, esp32 core 3.3.13, RF24 1.6.2): no errors, no warnings with --warnings all; 290 532 bytes program, 16 000 bytes RAM |
-| On the board | 2026-12-26, ffb21f8 over USB: module A answers, full details print; Wi-Fi network and recording start; `watch` learns the background and then stays quiet with no Blum near (12 s); `sniff` on ch 4 gets 374 raw captures in 8 s, so the clone accepts the 2-byte promiscuous setup, and 0 frames (no Blum near). Not tried yet: the page on a phone, a real Blum frame, `self` |
-| Wi-Fi page | Page script checked in a browser against a stand-in server: no errors |
+| ESB frame decoder (`esb.h`) and test bookkeeping (`cabinet.h`) | `test/run.sh`: CRC check value, every bit offset, the pipe 1 path, 0 false Blum frames in 200 000 random captures |
+| Whole sketch, nine cabinet situations | `test/run.sh` runs the sketch against a simulated radio: no Blum; Blum on ch 4 at 1 Mbps; Blum on ch 52 at 2 Mbps; a signal the decoder cannot read; no module; a clone that refuses the 2-byte address; a module that drops out mid-test; a drive that transmits on a push; manual commands. Each gives the expected verdict |
+| Phone page | Checked in a browser against a stand-in server: step card, countdown, full-screen prompt, summary; no script errors |
+| Earlier version on the board | 2026-12-26, ffb21f8: module A answers; Wi-Fi page works on the owner's phone; `watch` quiet with no Blum near; `sniff` on ch 4 gets 374 raw captures in 8 s, so this clone accepts the 2-byte listening address |
+| This version on the board | See the latest commit message |
+| A real Blum frame | Not yet: that is what the cabinet test is for |
 
 ## Build
 
-Arduino IDE or arduino-cli with the esp32 core 3.x and the RF24 library by TMRh20 (1.4.8 or newer; written against 1.6.2).
+Arduino IDE or arduino-cli with the esp32 core 3.x and the RF24 library by TMRh20 (1.4.8 or newer; written against 1.6.2). `sketch.yaml` selects USB CDC on boot and the no-OTA partition table, which leaves about 1.9 MB of flash for recordings.
 
 ```
 arduino-cli lib install RF24
 arduino-cli compile firmware/nrf24_check
 arduino-cli upload -p <port> firmware/nrf24_check
 arduino-cli monitor -p <port> -c baudrate=115200
+firmware/nrf24_check/test/run.sh        # computer-side tests, about 1 minute
 ```
 
-## At the cabinet, with a phone
+## The cabinet test
 
-The board needs no computer. Power it from a USB charger or a power bank near the cabinet (either USB-C port works for power).
+### Before you go
 
-1. On the phone, join the Wi-Fi network `blum-radio` (password `blumradio`) and open `http://192.168.4.1` in Safari. iOS warns that the network has no internet: stay on it, and switch mobile data off if the page does not load.
-2. **Watch ch 4 / 10**, wait the 5 s while it learns the background (do not press), then press the Blum switch a few times, 5 s apart. Each press should print `signal on ch 4`. This only uses the chip's signal detector, so it works whatever the clone does, but other 2.4 GHz traffic can trigger it too: a line at each press and none between presses is the evidence.
-3. **Sniff ch 4**, then press the switch again. Each press should print frames with an address starting `DD` and a Blum frame type (wake, move).
-4. **Scan all channels** while pressing the switch: the bar chart shows channels 4 and 10 in wine red.
-5. Type a note and tap **Mark** before each press ("press 1, flap opens"), so the log lines up with what happened. The BOOT button on the board also sets a mark.
-6. Download the recording from the list at the bottom, or later over USB. Every line is stored on the board's flash, one recording per power-up.
+- Flash this version, then check at home that the phone still finds `blum-radio`: the board's Wi-Fi moved to Wi-Fi channel 13. If the phone does not see it, say so: channel 6 is the other clear choice.
+- Optional rehearsal at home: run the test once without Blum. It should end with "Blum frames: none, and no clear signal". That also shows how often the surroundings fool the detector.
+- Bring a USB charger or a power bank and a cable. A power bank that switches itself off at low current would cut the test; the log then shows a gap and the next start says why the board restarted.
 
-The board's own Wi-Fi runs on Wi-Fi channel 11 (2451–2473 MHz), far from Blum's 2404 and 2410 MHz.
+### At the cabinet
+
+1. Close the flap. Put the board near the drive, its antenna (the end of the radio module that sticks out past the board) in the open, not against metal.
+2. Power it. On the phone, join `blum-radio` (password `blumradio`) and open `http://192.168.4.1`. iOS warns that the network has no internet: stay on it. Set the phone's auto-lock to 5 minutes or more.
+3. Tap **Start cabinet test**. You should hear a beep; if not, check the silent switch (the screen and the LED still prompt).
+4. Follow the card. When it says so, a full-screen prompt appears with a beep, and the board's LED lights: **green = press the switch**, **yellow = push the front**. It blinks for 3 s before. Hold the switch within about 1 m of the board.
+5. After each press, tap **The flap moved** or **It did not move**. This tells the summary whether the switch did its job.
+6. At the end the page shows the summary. Screenshot it and send it, with `rNNN.log` and `cNNN.bin` from the Recordings list if you can. If not, bring the board home: I can read both over USB (`dump`).
+
+No phone? Hold the BOOT button for 2 s to start the test, and follow the LED.
+
+### The steps
+
+| Step | Time | You do | What it finds out |
+|---|---|---|---|
+| 1 Check | 3 s | Nothing | Module answers; 252 register writes read back (wiring); data rates accepted; why the board last started (brownout?); flash space |
+| 2 Quiet | 25 s | Nothing | Other signals near Blum's channels (scan of all 126 channels); the background on channels 4, 10, 52; whether the listening mode works (raw captures per second); frames the drive sends on its own |
+| 3 Hop | 40 s | Press the switch twice | Which of channels 4, 10, 52 the switch uses: the board hops between them, 4 ms each |
+| 4 Stay | 40 s | Press twice | Every frame on the busiest channel from step 3 (channel 4 if nothing showed) |
+| 5 2 Mbps | 40 s | Press twice | Only if no frame yet: the faster data rate |
+| 6 Wi-Fi off | 46 s | Press twice, on the LED | Only if no frame yet: the board's own Wi-Fi off, to rule it out. The page keeps counting and beeping on its own, then reconnects |
+| 7 Front push | 40 s | Push the front, then press the switch | Whether the drive transmits when the flap is pushed open |
+| Summary | | Read | A verdict per question, and the next step |
+
+At most 10 flap moves, which is Blum's limit for the drive (10 moves in 10 minutes); 6 if frames turn up at once.
+
+### What the board records
+
+- `rNNN.log`: every line, as text. Each step ends with its result per channel and press, and a timeline of the power detector, one character per 250 ms, with the prompts marked.
+- `cNNN.bin`: every raw capture of the radio (40 bytes each: time, channel, data rate, pipe, detector, step, 32 raw bytes). It downloads from the page as hex text. If Blum turns out to use a frame format the decoder does not expect, these captures can be decoded again on a computer.
+- Both survive a power cut; one pair per power-up; about 1.9 MB of flash in all (the page shows what is left; **Delete all recordings** frees it).
 
 ### LED
 
 | LED | Meaning |
 |---|---|
+| Green, steady | Press the switch now (blinking: in a moment) |
+| Yellow, steady | Push the front now (blinking: in a moment) |
 | Green blip every 2 s | Idle, module answers |
 | Red blinking | Module A does not answer |
-| Blue blinking | Watching or sniffing |
+| Blue blinking | Listening or watching |
 | Cyan | Scanning |
-| White flash | A signal (watch) or a frame (sniff) |
+| White flash | A frame (sniff) or a signal (watch) |
 | Purple flash | Mark |
 
 ## Commands
 
-From the page, or typed in the serial monitor at 115200 baud.
+From the page (Manual tools), or typed in the serial monitor at 115200 baud.
 
 | Command | What it does | Sends? |
 |---|---|---|
+| `test` | The cabinet test. Holding BOOT for 2 s does the same; holding it again stops it. | No |
+| `skip` | Ends the current step of the test and goes on. | No |
 | `i` | Asks both modules for their registers. Runs at start-up too. | No |
 | `scan` | Carrier detect over channels 0–125, 100 sweeps, about 11 s. | No |
-| `watch` | Learns the background for 5 s, then hops between channels 4 and 10 and prints a line for each burst above it. | No |
-| `sniff` | Listens on channel 4 and prints every ESB frame with a valid CRC whose address starts with `DD`, with Blum's frame type. | No |
-| `sniff 10` | The same on channel 10, where pairing happens. | No |
-| `stop` | Ends scan, watch or sniff. Enter alone does the same. | No |
-| `any` | Sniff also prints frames with other addresses. | No |
+| `watch` | Learns the background for 5 s, then hops over channels 4, 10, 52 and prints a line for each burst above it. Catches long transmissions; single short frames only sometimes. | No |
+| `sniff` | Listens on channel 4 and prints every frame with a valid CRC whose address starts with `DD`. | No |
+| `sniff 52`, `sniff all`, `sniff all 2m` | Another channel; hopping over 4, 10 and 52; at 2 Mbps. | No |
+| `stop` | Ends the test, scan, watch or sniff. Enter alone does the same. | No |
+| `any` | Manual sniff also prints frames with other addresses. | No |
 | `self` | Needs a second module (CE GPIO22, CSN GPIO23). Each module in turn sends 8 test packets on channel 80 (2480 MHz) at the lowest power; the other reads the NO_ACK bit as it was on air. | Yes, ch 80 |
-| `m <note>` | Puts a mark in the log. | No |
+| `m <note>` | Puts a mark in the log. A short press on BOOT too. | No |
+| `files` | Lists the recordings. | No |
+| `dump r004.log`, `dump c004.bin` | Prints a recording to the serial port only (the raw file as hex lines), so a computer can save it. | No |
 | `erase` | Deletes all recordings. | No |
 
 ## How the sniffer works
 
-The chip gets a 2-byte address (`00 AA` in both byte orders, on pipes 0 and 1) that matches the noise and preamble in front of a real frame, and its own CRC is off. It then hands over many 32-byte captures, most of them noise. `esb::decode()` keeps the ones that hold a frame with a 5-byte address and a valid CRC-16, at any bit offset up to 16. The method is Travis Goodspeed's (2011). It has not been tried on these clones: if `scan` shows channel 4 busy at a switch press and `sniff` prints nothing, the method needs another look, not the Blum.
+The chip gets a 2-byte address with its own CRC off, so it hands over 32 raw bytes whenever those two bytes go by, most of them noise. `esb::decode()` keeps the captures that hold a frame with a 5-byte address and a valid CRC-16. Three pipes listen at once:
+
+- pipe 0, on air `00 AA`: the noise and preamble in front of any frame (Travis Goodspeed's method, 2011); catches every address, at any bit offset up to 16;
+- pipe 1, on air `AA DD`: the preamble and the first byte of a Blum address; it does not depend on what the transmitter sends before its preamble, which matters with Blum's nRF52805 switch;
+- pipe 2, on air `AA 00`: pipe 0 for a chip that sends the address low byte first.
+
+Frames with an address that does not start with `DD` count only from their second sighting: random noise makes one CRC-valid frame about every 10 000 captures (`test/test.cpp`), a real transmitter repeats its address.
+
+Blum's drive 23.A001 is certified for three channels, 2404, 2410 and 2452 MHz (FCC test report of W95-23A001, GFSK, Nordic Enhanced ShockBurst), hence channels 4, 10 and 52. The board's own Wi-Fi uses Wi-Fi channel 13 (2461–2483 MHz) at 8.5 dBm, clear of all three.
 
 ## Why the self-test
 
