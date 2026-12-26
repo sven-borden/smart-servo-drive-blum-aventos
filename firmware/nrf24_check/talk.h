@@ -161,4 +161,47 @@ inline Replay planReplay(const Heard* hs, int n) {
   return r;
 }
 
+// Why a send did not finish. reg is the module's register image as RF24's
+// encodeRadioDetails() gives it (43 bytes, registers 0x00-0x1D without
+// 0x18-0x1B), read right after the send was given up, before anything is
+// cleared. Offsets in that image:
+enum { REG_CONFIG = 0, REG_SETUP_AW = 3, REG_RF_CH = 5, REG_RF_SETUP = 6, REG_STATUS = 7, REG_OBSERVE_TX = 8,
+       REG_FIFO_STATUS = 35, REG_IMAGE_LEN = 43 };
+enum TxFault {
+  TXF_NO_ANSWER,     // every register reads FF: nothing drives MISO (a wire, or no supply)
+  TXF_ZEROS,         // every register reads 00: MISO held low, or no supply
+  TXF_RESTARTED,     // registers back to their factory values: the chip restarted, its supply dropped
+  TXF_POWERED_DOWN,  // set up, but its power-up bit is off
+  TXF_NOT_SENT,      // set up and powered, the frame still waits to go: CE did not reach the chip
+  TXF_STUCK,         // set up and powered, stopped in the middle of its retransmissions
+  TXF_LATE,          // the send did finish, after the deadline: the board was held up, not the module
+  TXF_OTHER,
+  TXF_COUNT
+};
+inline int classifyTxFault(const uint8_t reg[REG_IMAGE_LEN]) {
+  uint8_t config = reg[REG_CONFIG], status = reg[REG_STATUS], fifo = reg[REG_FIFO_STATUS];
+  // CONFIG bit 7 always reads 0 on a working chip.
+  if (config == 0xFF && status == 0xFF && reg[REG_SETUP_AW] == 0xFF) return TXF_NO_ANSWER;
+  if (config == 0x00 && status == 0x00 && reg[REG_SETUP_AW] == 0x00) return TXF_ZEROS;
+  // After reset CONFIG is 08; RF24's begin() sets the three interrupt masks
+  // (70) and nothing in the sketch clears them.
+  if ((config & 0x70) != 0x70) return TXF_RESTARTED;
+  if (!(config & 0x02)) return TXF_POWERED_DOWN;
+  if (status & 0x30) return TXF_LATE;   // TX_DS or MAX_RT
+  if (!(fifo & 0x10)) return (reg[REG_OBSERVE_TX] & 0x0F) ? TXF_STUCK : TXF_NOT_SENT;
+  return TXF_OTHER;
+}
+inline const char* txFaultName(int k) {
+  switch (k) {
+    case TXF_NO_ANSWER: return "no answer (every register reads FF): a loose wire, or no supply";
+    case TXF_ZEROS: return "every register reads 00: the MISO wire, or no supply";
+    case TXF_RESTARTED: return "the module had RESTARTED (registers back to factory values): its supply dropped";
+    case TXF_POWERED_DOWN: return "the module was powered down";
+    case TXF_NOT_SENT: return "the frame was never sent although the module was ready: the CE wire (GPIO 1)";
+    case TXF_STUCK: return "the module stopped in the middle of its retransmissions";
+    case TXF_LATE: return "the send finished late: the board was held up, not the module";
+    default: return "the registers look normal";
+  }
+}
+
 }  // namespace talk

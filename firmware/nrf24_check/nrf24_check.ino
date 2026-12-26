@@ -40,6 +40,9 @@
  *   any        Manual sniff: also print frames whose address does not start with 0xDD
  *   exact      Listen on Blum's own addresses only (DD 51 A7 F3 xx) on channel 4
  *   exact 52   The same on another channel
+ *   txtest     Do the module's sends finish? 960 one-byte frames to E7 E7 E7 E7 E7
+ *              (no Blum device listens there), about 12 s; "txtest nowifi" with
+ *              Wi-Fi off. Each send that does not finish is explained.
  *   self       Clone check, needs module B: one module sends, the other reads
  *              the NO_ACK bit on air
  *   m <text>   Put a mark in the recording ("m press 1"). A short press on the
@@ -49,10 +52,11 @@
  *              "dump c004.bin" as hex lines)
  *   erase      Delete all recordings
  *
- * The nRF24L01 sends only in two places. During "self", on channel 80 (2480 MHz)
- * at the lowest power. During the talk test: one-byte frames that carry no Blum
- * command to ask the drive for an acknowledgement, and the switch's recorded
- * "close" message, only after the user confirms. The board's own Wi-Fi uses
+ * The nRF24L01 sends only in three places. During "self", on channel 80 (2480 MHz)
+ * at the lowest power. During "txtest", one-byte frames to E7 E7 E7 E7 E7. During
+ * the talk test: one-byte frames that carry no Blum command to ask the drive for
+ * an acknowledgement, each after a warm-up frame to E7 E7 E7 E7 E7, and the
+ * switch's recorded "close" message, only after the user confirms. The board's own Wi-Fi uses
  * Wi-Fi channel 13 (2461-2483 MHz, nRF channels 61-83), clear of Blum's 2404,
  * 2410 and 2452 MHz.
  */
@@ -662,6 +666,23 @@ struct ProbeCell {
   uint8_t ackPayload[32];
 };
 ProbeCell probe[N_PROBE][2];   // [address][0: low power, 1: high power]
+
+// The last send that did not finish: the module's registers right after it
+// (RF24 encodeRadioDetails() layout), whether the status read FF, and every
+// such fault in this test or txtest by cause (talk::TxFault).
+uint8_t txFaultRegs[talk::REG_IMAGE_LEN];
+bool txFaultAllOnes = false;
+uint16_t txFaultKinds[talk::TXF_COUNT];
+
+// txtest: how often the module fails to finish a send, by the way it is started.
+static const int TXT_WAYS = 4, TXT_GROUPS = 20, TXT_FRAMES = 12, TXT_SHOWN = 6;
+static const char *const TXT_WAY_NAME[TXT_WAYS] = {
+    "fresh start for each group, low power", "fresh start for each group, high power",
+    "fresh start, then 20 ms before the first frame", "no restart between groups"};
+bool txtOn = false, txtWifiWas = false, txtNoWifi = false;
+int txtWay = 0, txtGroup = 0, txtShown = 0;
+uint16_t txtFrames[TXT_WAYS], txtStarts[TXT_WAYS], txtFirst[TXT_WAYS], txtLater[TXT_WAYS];
+uint16_t txtKinds[TXT_WAYS][talk::TXF_COUNT];
 int probeRound = 0, probeAddrNext = 0;
 uint32_t probeNextMs = 0;
 
@@ -1059,7 +1080,7 @@ static void healthCheck(uint32_t now) {
     settleUntilUs = micros() + RX_SETTLE_US;
     hopAtUs = micros() + HOP_DWELL_US;
   } else if (mode == IDLE) {
-    if (now - lastIdle < 5000) return;
+    if (txtOn || now - lastIdle < 5000) return;
     lastIdle = now;
     modA->setChannel(77);
     bool ok = modA->getChannel() == 77;
@@ -1198,6 +1219,7 @@ static void testResetResults() {
   foundNTypes = 0;
   movedYes = movedNo = 0;
   moduleFaults = 0;
+  memset(txFaultKinds, 0, sizeof txFaultKinds);
   book.clear();
   summaryText = "";
   memset(emptyNear, 0, sizeof emptyNear);
@@ -1547,27 +1569,77 @@ static bool setupTx(RF24 &r, const uint8_t air[5], uint8_t ch, bool high) {
 // keeps only the first copy). Not RF24's write(): in RF24 1.6.2 that waits
 // forever if the module stops completing a send, for instance after a supply
 // dip at full power (errHandler() tests the pointer, not the flag it points
-// to). Returns 1 if acknowledged, 0 if not, -1 if the module did not finish.
+// to). Returns 1 if acknowledged, 0 if not, -1 if the module did not finish:
+// then txFaultRegs holds its registers as they were, and txFaultAllOnes says
+// whether the status read FF rather than the deadline passing.
 static const uint32_t TX_DEADLINE_MS = 25;   // 6 tries of a 14-byte frame take under 10 ms
 static int txFrame(RF24 &r, const uint8_t *payload, uint8_t len) {
   r.flush_tx();
   r.startFastWrite(payload, len, false);
   uint32_t t0 = millis();
   for (;;) {
+    // Decided before the look, so the loop being held up between the two
+    // cannot pass for a module that never finished.
+    bool late = millis() - t0 > TX_DEADLINE_MS;
     bool sent = false, failed = false, rx = false;
     r.whatHappened(sent, failed, rx);
-    if (sent || failed) {
+    if ((sent || failed) && !(sent && failed)) {
       r.ce(LOW);
       if (failed) r.flush_tx();
-      if (sent && failed) return -1;   // all bits set: the status read 0xFF, nobody answered
       return sent ? 1 : 0;
     }
-    if (millis() - t0 > TX_DEADLINE_MS) {
+    if (late || (sent && failed)) {   // both flags at once: the status read FF
+      txFaultAllOnes = sent && failed;
+      r.encodeRadioDetails(txFaultRegs);   // before anything below changes them
       r.ce(LOW);
       r.flush_tx();
       return -1;
     }
   }
+}
+
+// The cause of the fault txFrame just reported, counted.
+static int txFaultCount() {
+  int k = talk::classifyTxFault(txFaultRegs);
+  txFaultKinds[k]++;
+  return k;
+}
+
+// One line on the fault txFrame just reported, and its count by cause.
+static int txFaultExplain() {
+  int k = txFaultCount();
+  const uint8_t *g = txFaultRegs;
+  out.printf("    why: %s. %s; CONFIG %02X STATUS %02X FIFO_STATUS %02X RF_CH %02X OBSERVE_TX %02X SETUP_AW %02X "
+             "RF_SETUP %02X\n", talk::txFaultName(k), txFaultAllOnes ? "Status read FF" : "No end of send in 25 ms",
+             g[talk::REG_CONFIG], g[talk::REG_STATUS], g[talk::REG_FIFO_STATUS], g[talk::REG_RF_CH],
+             g[talk::REG_OBSERVE_TX], g[talk::REG_SETUP_AW], g[talk::REG_RF_SETUP]);
+  return k;
+}
+
+// The first frame after the module wakes up failed more often than the
+// others (4 of 6 faults on the first home run, 26.12.2026). So a frame to an
+// address no Blum device listens to goes first, and the real address is set
+// only once that one went through: up to 3 tries, each from a fresh start.
+// Returns false if the module never got a frame out; *faults counts the
+// failed warm-ups.
+static const uint8_t WARM_AIR[5] = {0xE7, 0xE7, 0xE7, 0xE7, 0xE7};
+static bool setupTxWarm(RF24 &r, const uint8_t air[5], uint8_t ch, bool high, uint16_t *faults) {
+  for (int a = 0; a < 3; a++) {
+    if (!setupTx(r, WARM_AIR, ch, high)) return false;
+    const uint8_t zero = 0x00;
+    if (txFrame(r, &zero, 1) >= 0) {
+      uint8_t reg[5];
+      talk::toRegister(air, reg);
+      r.openWritingPipe(reg);
+      return true;
+    }
+    if (faults) (*faults)++;
+    moduleFaults++;
+    out.printf("\n  warm-up frame %d of 3: the module did not finish it\n", a + 1);
+    txFaultExplain();
+    r.powerDown();
+  }
+  return false;
 }
 
 // Hands an acknowledgement's data, if any, to ack (32 bytes) and its length to ackLen.
@@ -1660,18 +1732,31 @@ static void probeTick(uint32_t t) {
   stamp();
   out.printf("probe round %d (%s power) to ", probeRound + 1, high ? "high" : "low");
   printHex(air, 5);
-  if (!setupTx(*r, air, TX_ORDER[0], high)) {
-    out.println(": the module does not answer");
-    endLine();
-  } else {
-    const uint8_t zero = 0x00;
-    uint8_t ack[32], ackLen = 0;
-    SendResult s = sendUntilAck(*r, &zero, 1, TX_ORDER, cab::NCH, PROBE_BUDGET_MS, ack, &ackLen);
-    if (s.fault) {   // not counted as a round: nothing can be said about the drive
+  const uint8_t zero = 0x00;
+  uint8_t ack[32], ackLen = 0;
+  SendResult s = {false, true, TX_ORDER[0], 0, 0};
+  bool ready = false;
+  uint16_t faults0 = c.faults;
+  for (int attempt = 0; attempt < 2 && s.fault; attempt++) {   // a fault gets one more go
+    ready = setupTxWarm(*r, air, TX_ORDER[0], high, &c.faults);
+    if (!ready) break;
+    s = sendUntilAck(*r, &zero, 1, TX_ORDER, cab::NCH, PROBE_BUDGET_MS, ack, &ackLen);
+    if (s.fault) {
       c.faults++;
       moduleFaults++;
-      out.printf(": the MODULE STOPPED ANSWERING during the send (try %u, channel %u). A loose wire, or the supply "
-                 "dips when it transmits.\n", s.tries, s.ch);
+      out.printf("\n  the MODULE STOPPED ANSWERING during the send (try %u, channel %u)%s\n", s.tries, s.ch,
+                 attempt ? "" : "; once more from a fresh start");
+      txFaultExplain();
+      r->powerDown();
+    }
+  }
+  if (c.faults != faults0) out.print("  after the restart");   // the line was broken by a fault report
+  if (!ready) {
+    out.println(": the module did not get a frame out; this address is left out of this round");
+    endLine();
+  } else {
+    if (s.fault) {   // not counted as a round: nothing can be said about the drive
+      out.println(": failed again; this address is left out of this round");
     } else if (s.acked) {
       c.rounds++;
       c.tries += s.tries;
@@ -1775,8 +1860,11 @@ static void replaySend() {
              anyAck ? ", then once on each other channel if it is not acknowledged" : " only");
   endLine();
   replaySent = true;
-  if (!setupTx(*r, plan.addr, order[0], high)) {
-    out.println("  The module does not answer: nothing was sent.");
+  uint16_t warmFaults = 0;
+  bool ready = setupTxWarm(*r, plan.addr, order[0], high, &warmFaults);
+  if (warmFaults) endLine();
+  if (!ready) {
+    out.println("  The module did not get a frame out: the recorded close was not sent.");
     endLine();
     replaySent = false;
     return;
@@ -1792,8 +1880,13 @@ static void replaySend() {
   if (!rShort.fault) rLong = sendOncePerChannel(*r, plan.longP, plan.longLen, order, n);
   if (plan.withShort) printSend("7-byte frame", rShort);
   if (!rShort.fault) printSend("14-byte frame", rLong);
-  if (rShort.fault || rLong.fault) moduleFaults++;
-  else txHealth(*r, rLong.ch);
+  if (rShort.fault || rLong.fault) {
+    moduleFaults++;
+    txFaultExplain();
+    endLine();
+  } else {
+    txHealth(*r, rLong.ch);
+  }
   uint8_t extra[5];
   talk::addrFromId(EXACT_PLAN[T_REPLAY].extraId, EXACT_PLAN[T_REPLAY].extraLast, extra);
   beginExact(plan.ch, extra);   // listen again: the drive may say something afterwards
@@ -1902,6 +1995,28 @@ static void exactReport() {
 }
 
 // ---------- talk test: summary ----------
+
+// What the faults while sending point to, by the cause read from the
+// module's registers at each one.
+static void sumTxFaults() {
+  uint16_t total = 0;
+  for (int k = 0; k < talk::TXF_COUNT; k++) total += txFaultKinds[k];
+  if (!total) return;
+  uint16_t restarts = txFaultKinds[talk::TXF_RESTARTED];
+  uint16_t silent = txFaultKinds[talk::TXF_NO_ANSWER] + txFaultKinds[talk::TXF_ZEROS];
+  uint16_t unsent = txFaultKinds[talk::TXF_NOT_SENT];
+  uint16_t late = txFaultKinds[talk::TXF_LATE];
+  uint16_t other = total - restarts - silent - unsent - late;
+  sumLine("Sending: the module failed %u time(s): %u restart(s), %u without any answer, %u frame(s) never sent, "
+          "%u late, %u other (the cause of each is in the log).", total, restarts, silent, unsent, late, other);
+  if (restarts)
+    sumLine("A restart means the module's supply dropped while it sent: solder a capacitor (10 uF or more) across "
+            "its supply pins (GND and VCC), right at the module.");
+  if (silent) sumLine("No answer at all means a wire or the 3.3 V supply: resolder the module's wires.");
+  if (unsent) sumLine("A frame never sent although the module was ready points to the CE wire (GPIO 1): resolder it.");
+  if (late) sumLine("A late send is the board being busy, not the module: nothing to fix.");
+  if (other) sumLine("For the other faults, send me the log.");
+}
 
 static void printTalkSummary() {
   summaryText = "";
@@ -2020,9 +2135,6 @@ static void printTalkSummary() {
               "sets the \"no acknowledgement\" bit the wrong way round (a known Si24R1 fault) or the drive does not "
               "answer there. A genuine nRF24L01+ module settles which.", N_PROBE, powers);
     }
-    if (txFaults)
-      sumLine("The module stopped answering %u time(s) while sending. Its supply probably dips when it transmits: "
-              "solder a capacitor (10 uF or more) across its supply pins.", txFaults);
     for (int a = 1; a < N_PROBE; a++) {
       uint16_t acked = probe[a][0].acked + probe[a][1].acked;
       if (!acked) continue;
@@ -2043,6 +2155,7 @@ static void printTalkSummary() {
           k = 2;
         }
   }
+  sumTxFaults();
 
   if (replaySkipped) {
     sumLine("Replay: not tried. No close press of the switch was recorded whole, so there was nothing to replay.");
@@ -2479,11 +2592,135 @@ static void cmdDump(const char *name) {
   f.close();
 }
 
+// ---------- txtest: does the module finish its sends? ----------
+// Frames to E7 E7 E7 E7 E7, an address no Blum device listens to, on channels
+// 4, 52 and 10 in turn, in groups of 12 like the probe: 20 groups for each of
+// 4 ways of starting the module. Nothing acknowledges them, so each frame
+// takes its 6 tries (about 9 ms). One group per pass of loop(), so the page
+// keeps answering. "txtest nowifi" switches Wi-Fi off meanwhile.
+
+static void txtestFinish(bool stopped) {
+  txtOn = false;
+  RF24 *r = listener();
+  if (r) r->powerDown();
+  uint16_t frames = 0, starts = 0, first = 0, later = 0;
+  for (int w = 0; w < TXT_WAYS; w++) {
+    frames += txtFrames[w];
+    starts += txtStarts[w];
+    first += txtFirst[w];
+    later += txtLater[w];
+  }
+  stamp();
+  out.printf("txtest %s (Wi-Fi %s): %u frames, %u failed. First frame after a start: %u failed of %u. Later frames: "
+             "%u failed of %u.\n", stopped ? "stopped" : "finished", txtNoWifi ? "off" : "on", frames, first + later,
+             first, starts, later, frames - starts);
+  out.printf("By cause: restarted %u, no answer %u, all zeros %u, powered down %u, never sent %u, stuck %u, late %u, "
+             "other %u.\n", txFaultKinds[talk::TXF_RESTARTED], txFaultKinds[talk::TXF_NO_ANSWER],
+             txFaultKinds[talk::TXF_ZEROS], txFaultKinds[talk::TXF_POWERED_DOWN], txFaultKinds[talk::TXF_NOT_SENT],
+             txFaultKinds[talk::TXF_STUCK], txFaultKinds[talk::TXF_LATE], txFaultKinds[talk::TXF_OTHER]);
+  out.println("=== txtest finished ===");
+  endLine();
+  if (txtWifiWas && !wifiOn) wifiStart();
+  txtWifiWas = false;
+}
+
+static void txtestTick() {
+  if (!txtOn) return;
+  RF24 *r = listener();
+  if (!r) { txtestFinish(true); return; }
+  int w = txtWay;
+  bool high = w == 1 || (w >= 2 && txtGroup % 2 == 1);
+  bool ok = true, afterStart = false;
+  if (w != 3 || txtGroup == 0) {
+    ok = setupTx(*r, WARM_AIR, TX_ORDER[0], high);
+    afterStart = true;
+  } else {
+    r->setPALevel(high ? RF24_PA_MAX : RF24_PA_LOW);
+  }
+  if (!ok) {
+    stamp();
+    out.println("txtest: the module does not answer.");
+    endLine();
+    txtestFinish(true);
+    return;
+  }
+  if (w == 2) delay(20);
+  const uint8_t zero = 0x00;
+  for (int i = 0; i < TXT_FRAMES; i++) {
+    uint8_t ch = TX_ORDER[i % cab::NCH];
+    r->setChannel(ch);
+    int got = txFrame(*r, &zero, 1);
+    txtFrames[w]++;
+    bool firstFrame = afterStart;
+    if (firstFrame) txtStarts[w]++;
+    afterStart = false;
+    if (got >= 0) continue;
+    (firstFrame ? txtFirst : txtLater)[w]++;
+    moduleFaults++;
+    int k;
+    if (txtShown < TXT_SHOWN) {
+      txtShown++;
+      stamp();
+      out.printf("txtest: %s, group %d, frame %d (channel %u, %s power) did not finish\n", TXT_WAY_NAME[w],
+                 txtGroup + 1, i + 1, ch, high ? "high" : "low");
+      k = txFaultExplain();
+      endLine();
+    } else {
+      k = txFaultCount();
+    }
+    txtKinds[w][k]++;
+    r->powerDown();   // start again after a fault, whatever the way
+    if (!setupTx(*r, WARM_AIR, ch, high)) {
+      stamp();
+      out.println("txtest: the module does not answer any more.");
+      endLine();
+      txtestFinish(true);
+      return;
+    }
+    afterStart = true;
+  }
+  if (w != 3) r->powerDown();
+  if (++txtGroup < TXT_GROUPS) return;
+  stamp();
+  out.printf("txtest, %s: %u frames, %u failed (first frame after a start: %u of %u)", TXT_WAY_NAME[w],
+             txtFrames[w], txtFirst[w] + txtLater[w], txtFirst[w], txtStarts[w]);
+  for (int k = 0; k < talk::TXF_COUNT; k++)
+    if (txtKinds[w][k]) out.printf("; %s: %u", talk::txFaultName(k), txtKinds[w][k]);
+  out.println();
+  endLine();
+  txtGroup = 0;
+  txtShown = 0;
+  if (++txtWay >= TXT_WAYS) txtestFinish(false);
+}
+
+static void cmdTxTest(bool noWifi) {
+  if (!needModule()) return;
+  idleAll();
+  memset(txtFrames, 0, sizeof txtFrames);
+  memset(txtStarts, 0, sizeof txtStarts);
+  memset(txtFirst, 0, sizeof txtFirst);
+  memset(txtLater, 0, sizeof txtLater);
+  memset(txtKinds, 0, sizeof txtKinds);
+  memset(txFaultKinds, 0, sizeof txFaultKinds);
+  txtWay = txtGroup = txtShown = 0;
+  txtNoWifi = noWifi;
+  txtWifiWas = false;
+  stamp();
+  out.printf("txtest: %d ways x %d groups x %d one-byte frames to E7 E7 E7 E7 E7 (no Blum device listens there) on "
+             "channels 4, 52 and 10, Wi-Fi %s. About 12 s.\n", TXT_WAYS, TXT_GROUPS, TXT_FRAMES, noWifi ? "off" : "on");
+  endLine();
+  if (noWifi && wifiOn) {
+    txtWifiWas = true;
+    wifiStop();
+  }
+  txtOn = true;
+}
+
 // ---------- commands ----------
 
 static void printHelp() {
-  out.println("Commands: talk, test, skip, confirm, i, scan, watch, sniff [ch|all] [2m], exact [ch], stop, any, "
-              "self, m <note>, files, dump <file>, erase");
+  out.println("Commands: talk, test, skip, confirm, i, scan, watch, sniff [ch|all] [2m], exact [ch], txtest [nowifi], "
+              "stop, any, self, m <note>, files, dump <file>, erase");
   endLine();
 }
 
@@ -2491,7 +2728,12 @@ static void handleCommand(String cmd) {
   cmd.trim();
   String low = cmd;
   low.toLowerCase();
-  if (!low.length() || low == "stop") { cmdStop(); return; }
+  if (!low.length() || low == "stop") { if (txtOn) txtestFinish(true); else cmdStop(); return; }
+  if (txtOn) {
+    out.println("txtest is running (about 12 s): wait, or stop it (stop).");
+    endLine();
+    return;
+  }
   if (low == "m" || low.startsWith("m ")) { addMark(cmd.length() > 2 ? cmd.c_str() + 2 : ""); return; }
   if (low == "moved") { markMoved(true); return; }
   if (low == "notmoved") { markMoved(false); return; }
@@ -2515,6 +2757,8 @@ static void handleCommand(String cmd) {
   }
   if (low == "test") cmdTest();
   else if (low == "talk") cmdTalk();
+  else if (low == "txtest") cmdTxTest(false);
+  else if (low == "txtest nowifi") cmdTxTest(true);
   else if (low == "exact" || low.startsWith("exact ")) {
     String rest = low.substring(5);
     rest.trim();
@@ -3106,6 +3350,7 @@ void loop() {
     case EXACT: exactStep(); break;
     default: delay(2); break;
   }
+  txtestTick();
   uint32_t now = millis();
   testTick(now);
   healthCheck(now);

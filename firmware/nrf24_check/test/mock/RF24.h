@@ -40,6 +40,7 @@ extern double noisePerSec;     // random captures per second and pipe while list
 extern double rpdBurstsPerSec; // background bursts per second and channel on the detector
 extern uint64_t corruptAtUs;   // when the channel register gets scrambled once (0: never)
 extern uint64_t txHangAtUs;    // the first send from then on never completes, and the chip resets (0: never)
+extern uint64_t txStuckAtUs;   // the first send from then on never starts, registers intact (CE lost; 0: never)
 uint32_t rnd();
 struct TxResult {
   bool acked;
@@ -60,6 +61,7 @@ class RF24 {
     Regs& r = regs(ce_);
     r = Regs();
     r.powered = true;
+    r.masks = true;   // RF24's begin() sets the three interrupt masks
     libAw_ = 5;
     spi(8);
     return true;
@@ -154,9 +156,16 @@ class RF24 {
     digitalWrite(ce_, HIGH);
     if (sim::txHangAtUs && sim::nowUs >= sim::txHangAtUs) {
       sim::txHangAtUs = 0;
-      r.ptx.hang = true;   // a supply dip: the chip resets in the middle of the send
+      r = Regs();          // a supply dip: the chip resets in the middle of the send
       r.ch = 2;
-      r.powered = false;
+      r.crc16 = false;
+      r.ptx.hang = true;
+      return;
+    }
+    if (sim::txStuckAtUs && sim::nowUs >= sim::txStuckAtUs) {
+      sim::txStuckAtUs = 0;
+      r.ptx.hang = true;   // CE never reached the chip: the frame waits in its FIFO
+      r.arc = 0;
       return;
     }
     uint8_t air[5];
@@ -192,6 +201,27 @@ class RF24 {
     return 0;
   }
   uint8_t getARC() { spi(1); return regs(ce_).arc; }
+  // Registers 0x00-0x1D without 0x18-0x1B, as RF24 lays them out, then pins and speed.
+  void encodeRadioDetails(uint8_t* d) {
+    spi(30);
+    memset(d, 0, 43);
+    if (!present()) { memset(d, 0xFF, 38); return; }   // nobody drives MISO
+    Regs& r = regs(ce_);
+    d[0] = (uint8_t)((r.masks ? 0x70 : 0) | (r.crc ? 0x08 : 0) | (r.crc16 ? 0x04 : 0) | (r.powered ? 0x02 : 0) |
+                     (r.rx ? 0x01 : 0));
+    d[1] = r.enAA ? 0x3F : 0;
+    d[2] = r.en;
+    d[3] = (uint8_t)(r.aw >= 2 ? r.aw - 2 : 0);
+    d[4] = (uint8_t)(r.ard << 4 | r.arcMax);
+    d[5] = r.ch;
+    d[6] = (uint8_t)(r.pa << 1 | (r.rate == RF24_2MBPS ? 0x08 : (r.rate == RF24_250KBPS ? 0x20 : 0)));
+    d[7] = r.fifo.empty() ? 0x0E : (uint8_t)(r.fifo.front().pipe << 1);
+    d[8] = r.arc & 0x0F;
+    memcpy(d + 24, r.tx, 5);
+    d[35] = (uint8_t)((r.ptx.active ? 0x00 : 0x10) | (r.fifo.empty() ? 0x01 : 0));
+    d[36] = r.dpl ? 0x3F : 0;
+    d[37] = r.dpl ? 0x06 : 0;
+  }
   uint8_t getDynamicPayloadSize() {
     spi(1);
     Regs& r = regs(ce_);
@@ -266,7 +296,7 @@ class RF24 {
     uint8_t width = 32, ard = 0, arcMax = 3, arc = 0;
     int pa = 0;
     rf24_datarate_e rate = RF24_1MBPS;
-    bool crc = true, crc16 = true, enAA = true, dpl = false, rx = false, powered = false;
+    bool crc = true, crc16 = true, enAA = true, dpl = false, rx = false, powered = false, masks = false;
     uint64_t listenSince = 0, noiseClock = 0, listenedUs = 0, busyUntil = 0;
     std::deque<Capture> fifo;
   };

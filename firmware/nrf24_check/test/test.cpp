@@ -248,6 +248,36 @@ int main() {
   }
 
   if (failures) { std::fprintf(stderr, "%d failure(s)\n", failures); return 1; }
+  // Why a send did not finish, from the register image.
+  {
+    uint8_t g[talk::REG_IMAGE_LEN];
+    auto image = [&](uint8_t config, uint8_t status, uint8_t fifo, uint8_t observe) {
+      memset(g, 0, sizeof g);
+      g[talk::REG_CONFIG] = config;
+      g[talk::REG_SETUP_AW] = 3;
+      g[talk::REG_STATUS] = status;
+      g[talk::REG_FIFO_STATUS] = fifo;
+      g[talk::REG_OBSERVE_TX] = observe;
+    };
+    memset(g, 0xFF, sizeof g);
+    CHECK(talk::classifyTxFault(g) == talk::TXF_NO_ANSWER);
+    memset(g, 0, sizeof g);
+    CHECK(talk::classifyTxFault(g) == talk::TXF_ZEROS);
+    image(0x08, 0x0E, 0x11, 0);   // reset values
+    CHECK(talk::classifyTxFault(g) == talk::TXF_RESTARTED);
+    image(0x7C, 0x0E, 0x01, 0);
+    CHECK(talk::classifyTxFault(g) == talk::TXF_POWERED_DOWN);
+    image(0x7E, 0x0E, 0x01, 0);   // set up, powered, frame waiting, no retransmission yet
+    CHECK(talk::classifyTxFault(g) == talk::TXF_NOT_SENT);
+    image(0x7E, 0x0E, 0x01, 3);
+    CHECK(talk::classifyTxFault(g) == talk::TXF_STUCK);
+    image(0x7E, 0x1E, 0x11, 5);   // MAX_RT set: it did finish
+    CHECK(talk::classifyTxFault(g) == talk::TXF_LATE);
+    image(0x7E, 0x0E, 0x11, 0);
+    CHECK(talk::classifyTxFault(g) == talk::TXF_OTHER);
+    CHECK(strstr(talk::txFaultName(talk::TXF_RESTARTED), "RESTARTED") != nullptr);
+  }
+
   std::puts("esb, cabinet and talk: passed");
   return 0;
 }
