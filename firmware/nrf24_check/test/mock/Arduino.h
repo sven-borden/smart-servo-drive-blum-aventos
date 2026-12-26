@@ -40,7 +40,10 @@ inline void digitalWrite(uint8_t pin, uint8_t level) {
   sim::pinLevel[pin & 63] = level;
   sim::onPinWrite(pin, level);
 }
-inline int digitalRead(uint8_t pin) { return pin == BOOT_PIN ? HIGH : sim::pinLevel[pin & 63]; }
+namespace sim {
+extern bool bootDown;   // the BOOT button is held
+}
+inline int digitalRead(uint8_t pin) { return pin == BOOT_PIN ? (sim::bootDown ? LOW : HIGH) : sim::pinLevel[pin & 63]; }
 
 class String {
  public:

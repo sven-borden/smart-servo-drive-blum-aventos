@@ -176,11 +176,14 @@ inline bool plainAddress(const uint8_t* a) {
 }
 
 // One step of the guided test. Plain data; the sketch holds the list.
-enum StepKind : uint8_t { STEP_CHECK, STEP_QUIET, STEP_LISTEN, STEP_SUMMARY };
+// STEP_EXACT, STEP_PROBE and STEP_REPLAY belong to the talk test (talk.h).
+enum StepKind : uint8_t { STEP_CHECK, STEP_QUIET, STEP_LISTEN, STEP_SUMMARY, STEP_EXACT, STEP_PROBE, STEP_REPLAY };
 enum RunIf : uint8_t { RUN_ALWAYS, RUN_IF_NO_FRAMES };
 enum ChanMode : uint8_t { CH_HOP, CH_BEST };
 enum RateMode : uint8_t { RATE_1M, RATE_2M, RATE_BEST };
-enum PromptKind : uint8_t { PROMPT_SWITCH, PROMPT_FRONT };
+// PROMPT_SWITCH: press the switch to open the flap; PROMPT_CLOSE: to close it.
+enum PromptKind : uint8_t { PROMPT_SWITCH, PROMPT_FRONT, PROMPT_CLOSE };
+inline bool switchPrompt(uint8_t kind) { return kind == PROMPT_SWITCH || kind == PROMPT_CLOSE; }
 
 struct StepDef {
   const char* title;

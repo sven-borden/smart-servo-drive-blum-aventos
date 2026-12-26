@@ -3,7 +3,10 @@
 // all, Blum on channel 4 at 1 Mbps, Blum on channel 52 at 2 Mbps, a signal the
 // decoder cannot read, a missing module, a clone that refuses the 2-byte
 // address, a module that drops out, a drive that transmits on a push, and
-// bursty background that must not be taken for Blum.
+// bursty background that must not be taken for Blum. Then the talk test:
+// Blum's switch and drive as recorded on 2026-12-26 (address DD 51 A7 F3 01,
+// a 7-byte and a 14-byte frame per press, each acknowledged), a drive that
+// acknowledges the board or not, and obeys a replayed close or not.
 //
 // Each scenario runs in its own process, because the sketch keeps its state
 // in globals. Build and run: test/run.sh
@@ -25,6 +28,10 @@ bool moduleA = true, twoByteOk = true;
 double noisePerSec = 80;   // 240 captures/s in all, as on the board (2026-12-26)
 double rpdBurstsPerSec = 4;
 uint64_t corruptAtUs = 0;
+uint64_t txHangAtUs = 0;
+uint64_t txStuckAtUs = 0;
+double clearRace = 0;
+bool bootDown = false;
 int wifiStarts = 0, wifiStops = 0;
 bool wifiUp = false;
 static uint32_t seed = 12345;
@@ -52,7 +59,64 @@ struct Behaviour {
   bool burstsOnly = false;   // the switch only shows up on the power detector
   bool pushTransmits = false;
   double goodspeedShare = 0.3;
+  // Talk test
+  bool blumSwitch = false;   // the switch as recorded: DD 51 A7 F3 01, 7 + 14 bytes, on channels 4 and 52
+  bool confirm = true;       // the user taps Send close when asked
+  bool earlyConfirm = false; // ... and also types confirm before the board asks
+  bool skipProbe = false;    // skips the acknowledgement step as soon as it starts
+  bool skipAtGate = false;   // skips the replay step instead of confirming
+  bool bootTrick = false;    // holds BOOT from just before the question to just after, then presses it briefly
+  bool dipAtConfirm = false; // the module's supply dips on the first frame after Send close
 };
+
+// The drive, as the board's transmissions meet it.
+struct Drive {
+  bool present = false;
+  bool acks = true;            // its acknowledgements reach the board's module
+  bool obeysReplay = true;     // acts on a recorded close sent again
+  std::vector<uint8_t> chans = {4, 52};
+  int closes = 0;              // close commands it acted on
+  int probesHeard = 0;
+};
+static Drive drive;
+
+namespace sim {
+struct Sent {
+  uint64_t atUs;
+  uint8_t ch;
+  uint8_t addr[5];
+  std::vector<uint8_t> payload;
+  bool acked;
+};
+std::vector<Sent> sent;
+uint64_t confirmUs = 0;   // when the user confirmed Send close (0: never)
+
+TxResult onTx(uint8_t ch, const uint8_t* to, const uint8_t* payload, uint8_t len, bool noAckCmd, int pa, bool autoAck,
+              bool dpl, bool crc16) {
+  TxResult r{false, 0, {}};
+  Sent s;
+  s.atUs = nowUs;
+  s.ch = ch;
+  memcpy(s.addr, to, 5);
+  s.payload.assign(payload, payload + len);
+  static const uint8_t LINK01[5] = {0xDD, 0x51, 0xA7, 0xF3, 0x01};
+  bool reaches = drive.present && dpl && crc16 && memcmp(to, LINK01, 5) == 0 &&
+                 std::find(drive.chans.begin(), drive.chans.end(), ch) != drive.chans.end();
+  if (reaches) {
+    if (len == 1) drive.probesHeard++;
+    bool close = len == 14 && payload[3] == 0x0B && payload[4] == 0x02 && payload[12] == 0x01;
+    if (close && drive.obeysReplay) drive.closes++;
+    if (drive.acks && autoAck && !noAckCmd) {
+      r.acked = true;
+      r.arc = (uint8_t)(rnd() % 2);
+    }
+  }
+  s.acked = r.acked;
+  sent.push_back(s);
+  (void)pa;
+  return r;
+}
+}  // namespace sim
 
 static const uint8_t ADDR[5] = {0xDD, 0x42, 0x72, 0xFC, 0x02};
 
@@ -67,6 +131,41 @@ static void addFrame(const Behaviour& b, uint64_t at, const uint8_t* payload, in
   t.bytes.assign(buf, buf + (bits + 7) / 8);
   t.goodspeed = (sim::rnd() % 1000) < b.goodspeedShare * 1000;
   sim::air.push_back(t);
+}
+
+static void addAirFrame(uint8_t ch, uint64_t at, const uint8_t* addr, const uint8_t* payload, int len, int pid) {
+  uint8_t buf[48];
+  int bits = esb::encode(buf, sizeof buf, 0, addr, 5, payload, len, pid, false);
+  sim::Tx t;
+  t.startUs = at;
+  t.ch = ch;
+  t.twoM = false;
+  t.preamble = 0xAA;
+  t.bytes.assign(buf, buf + (bits + 7) / 8);
+  t.goodspeed = false;
+  sim::air.push_back(t);
+}
+
+// A press of the switch as recorded on 2026-12-26: the 7-byte frame, the
+// drive's empty acknowledgement 130 us after it, 90 ms later the 14-byte
+// frame (0x10 at byte 12 to open; 0x01 to close here, Port-Net's value) and
+// its acknowledgement. Byte 5 changes at every frame. The same on channel 52
+// 200 ms later.
+static void blumPress(uint64_t at, bool close) {
+  static const uint8_t LINK01[5] = {0xDD, 0x51, 0xA7, 0xF3, 0x01};
+  static uint8_t seq = 0x7E;
+  for (uint8_t ch : {4, 52}) {
+    uint64_t t0 = at + (ch == 52 ? 200000 : 0);
+    uint8_t s7[7] = {0xF4, 0xDC, 0x92, 0x0A, 0x02, seq, 0x00};
+    seq = (uint8_t)(seq * 5 + 0x3B);
+    uint8_t s14[14] = {0xF4, 0xDC, 0x92, 0x0B, 0x02, seq, 0x00, 0x8C, 0x00, 0xFC, 0x0B, 0x48,
+                       (uint8_t)(close ? 0x01 : 0x10), 0x00};
+    seq = (uint8_t)(seq * 5 + 0x3B);
+    addAirFrame(ch, t0, LINK01, s7, 7, 1);
+    addAirFrame(ch, t0 + 129 + 130, LINK01, nullptr, 0, 1);
+    addAirFrame(ch, t0 + 90000, LINK01, s14, 14, 2);
+    addAirFrame(ch, t0 + 90000 + 185 + 130, LINK01, nullptr, 0, 2);
+  }
 }
 
 // A press: wake and move frames from the switch, each acknowledged.
@@ -93,28 +192,80 @@ static void press(const Behaviour& b, uint64_t at) {
 
 // ---------- the scenario driver ----------
 
+static void type(const char* s) {
+  while (*s) sim::serialIn.push_back(*s++);
+}
+
+static int gateSeen = 0, askSeen = 0;
+static std::string gateStatus;
+
 static void runFor(double seconds, const Behaviour& b) {
   uint64_t end = sim::nowUs + (uint64_t)(seconds * 1e6);
   static int seenStep = -1;   // kept across calls: a prompt is answered once
   static bool seen[cab::MAX_PROMPTS] = {false, false};
+  static bool gateDone = false, askDone = false, earlyDone = false, probeSkipped = false;
+  static int closesBefore = 0;
+  static int bootPhase = 0;
+  static uint64_t bootAt = 0;
   while (sim::nowUs < end) {
     loop();
     if (!testOn || !curDef) continue;
     if (testStep != seenStep) {
       seenStep = testStep;
       seen[0] = seen[1] = false;
+      gateDone = askDone = earlyDone = false;
+    }
+    if (b.skipProbe && curDef->kind == cab::STEP_PROBE && !probeSkipped) {
+      probeSkipped = true;
+      type("skip\n");
+    }
+    if (b.earlyConfirm && curDef->kind == cab::STEP_REPLAY && rState == R_OPEN && !earlyDone) {
+      earlyDone = true;
+      type("confirm\n");
+    }
+    if (b.bootTrick && curDef->kind == cab::STEP_REPLAY) {
+      uint32_t t = millis() - stepStartMs;
+      if (bootPhase == 0 && rState == R_OPEN && t >= R_OPEN_MS - 500) { sim::bootDown = true; bootPhase = 1; }
+      else if (bootPhase == 1 && rState == R_GATE && millis() - rStateMs >= 500) {
+        sim::bootDown = false;   // held 1 s, released while the board asks: must not count
+        bootPhase = 2;
+        bootAt = sim::nowUs + 3000000;
+      } else if (bootPhase == 2 && sim::nowUs >= bootAt) { sim::bootDown = true; bootPhase = 3; bootAt = sim::nowUs + 150000; }
+      else if (bootPhase == 3 && sim::nowUs >= bootAt) {
+        sim::confirmUs = sim::nowUs;
+        sim::bootDown = false;   // a short press that began while the board asks: Send close
+        bootPhase = 4;
+      }
     }
     for (int i = 0; i < curDef->nPrompts; i++) {
       if (!prompted[i] || seen[i]) continue;
       seen[i] = true;
       uint64_t at = sim::nowUs + 600000;   // the user reacts within 0.6 s
-      if (curDef->promptKind[i] == cab::PROMPT_SWITCH || b.pushTransmits) press(b, at);
+      if (b.blumSwitch) {
+        if (cab::switchPrompt(curDef->promptKind[i])) blumPress(at, curDef->promptKind[i] == cab::PROMPT_CLOSE);
+      } else if (cab::switchPrompt(curDef->promptKind[i]) || b.pushTransmits) {
+        press(b, at);
+      }
+    }
+    if (gateOpen() && !gateDone) {
+      gateDone = true;
+      gateSeen++;
+      gateStatus = server.request("/status");
+      closesBefore = drive.closes;
+      if (b.skipAtGate) {
+        type("skip\n");
+      } else if (b.confirm && !b.bootTrick) {
+        sim::confirmUs = sim::nowUs;
+        if (b.dipAtConfirm) sim::txHangAtUs = sim::nowUs;
+        type("confirm\n");
+      }
+    }
+    if (curDef->kind == cab::STEP_REPLAY && rState == R_ASK && !askDone) {
+      askDone = true;
+      askSeen++;
+      type(drive.closes > closesBefore ? "moved\n" : "notmoved\n");
     }
   }
-}
-
-static void type(const char* s) {
-  while (*s) sim::serialIn.push_back(*s++);
 }
 
 static int failures = 0;
@@ -174,6 +325,41 @@ static void runTest(const Behaviour& b) {
   runFor(1, b);
   type("test\n");
   runFor(320, b);
+}
+
+static void runTalk(const Behaviour& b) {
+  setup();
+  runFor(1, b);
+  type("talk\n");
+  runFor(300, b);
+}
+
+// Frames the board sent that could move the flap (more than the one-byte probe).
+static size_t commandsSent() {
+  size_t n = 0;
+  for (auto& s : sim::sent) n += s.payload.size() > 1;
+  return n;
+}
+static bool commandsAfterConfirm() {
+  for (auto& s : sim::sent)
+    if (s.payload.size() > 1 && (!sim::confirmUs || s.atUs < sim::confirmUs)) return false;
+  return true;
+}
+// The 14-byte frame sent is one the switch sent at a close prompt.
+static bool replayedRecordedClose() {
+  for (auto& s : sim::sent) {
+    if (s.payload.size() != 14) continue;
+    for (int i = 0; i < nHeard; i++)
+      if (heard[i].closePress && heard[i].full && heard[i].len == 14 && memcmp(heard[i].payload, s.payload.data(), 14) == 0)
+        return true;
+  }
+  return false;
+}
+static size_t rawExactRecords(int step) {
+  const auto& v = sim::flash["/c001.bin"];
+  size_t n = 0;
+  for (size_t i = 0; i + 40 <= v.size(); i += 40) n += v[i + 6] == step && (v[i + 5] & 0x20) && v[i + 7] == talk::WIDTH;
+  return n;
 }
 
 static void scenario(const char* name) {
@@ -252,13 +438,164 @@ static void scenario(const char* name) {
     b.frames = true;
     runTest(b);
     expect(logHas("MODULE FAULT"), "fault logged");
-    expect(has(summaryText, "Module dropped out 1 time"), "fault in summary");
+    expect(has(summaryText, "Module faults during the test: 1,"), "fault in summary");
     expect(has(summaryText, "Blum frames: YES"), "frames still found after the restart");
   } else if (n == "push") {
     b.frames = true;
     b.pushTransmits = true;
     runTest(b);
-    expect(has(summaryText, "Front push: the drive transmitted"), "push heard");
+    expect(has(summaryText, "frame(s) with data after the push"), "push heard");
+  } else if (n == "talk_ok") {
+    b.blumSwitch = true;
+    drive.present = true;
+    runTalk(b);
+    expect(testDone && talkTest, "talk test finished");
+    for (const char* ch : {"Channel 4", "Channel 52"}) {
+      std::string want = std::string(ch) + ", switch presses: 8 whole frames (switch 0x0A: 2, 0x0B: 2, empty: 4, other: 0), 0 cut, 0 damaged.";
+      expect(has(summaryText, want.c_str()), "every frame and acknowledgement of two presses recorded whole");
+    }
+    expect(has(summaryText, "Addresses heard: DD 51 A7 F3 01 (") && has(summaryText, "Silent: 02, 00, 03, 04."), "addresses");
+    expect(has(summaryText, "Byte 12 of the 14-byte frame: 0x10 on open presses, 0x01 on close presses."), "byte 12");
+    expect(has(summaryText, "Front push: nothing on Blum's addresses"), "push silent");
+    expect(has(summaryText, "Acknowledgements: YES") && has(summaryText, "low power 2 of 2, high power 2 of 2"),
+           "drive acknowledges at both powers");
+    expect(!has(summaryText, "Also acknowledged"), "other addresses silent");
+    expect(gateSeen == 1 && askSeen == 1, "gate and question shown once");
+    expect(jsonLooksValid(gateStatus) && gateStatus.find("\"gate\":1") != std::string::npos &&
+           gateStatus.find("Send close") != std::string::npos, "status JSON at the gate");
+    expect(commandsSent() >= 2 && commandsAfterConfirm(), "close sent, and only after the confirmation");
+    expect(replayedRecordedClose(), "the replayed frame is a recorded close");
+    expect(drive.closes == 1, "the drive acted once");
+    expect(has(summaryText, "RESULT: the flap closed on the replayed message"), "replay verdict");
+    expect(!has(summaryText, "Careful"), "no doubt about the flap being open");
+    expect(has(summaryText, "7-byte frame acknowledged on channel") && has(summaryText, "14-byte frame acknowledged"),
+           "replay acknowledged");
+    expect(rawExactRecords(12) >= 8 && rawExactRecords(13) >= 8, "exact captures stored with their width");
+    std::string hex = server.request("/file", {{"n", "c001.bin"}});
+    expect(hex.find(" 1M x1 0 12 ") != std::string::npos, "hex download shows exact captures");
+    expect(movedYes == 1 && movedNo == 0, "one answer recorded");
+  } else if (n == "talk_rolling") {
+    b.blumSwitch = true;
+    drive.present = true;
+    drive.obeysReplay = false;
+    runTalk(b);
+    expect(has(summaryText, "Acknowledgements: YES"), "acknowledged");
+    expect(has(summaryText, "RESULT: the drive acknowledged the replayed message but the flap did not move"),
+           "rolling code verdict");
+    expect(commandsAfterConfirm(), "close sent only after the confirmation");
+  } else if (n == "talk_noack") {
+    b.blumSwitch = true;
+    drive.present = true;
+    drive.acks = false;
+    runTalk(b);
+    expect(has(summaryText, "Acknowledgements: NONE"), "no acknowledgement verdict");
+    expect(drive.probesHeard > 0, "the probe frames reached the drive");
+    expect(has(summaryText, "14-byte frame not acknowledged (sent on 1 channel)"), "replay frames not acknowledged");
+    expect(drive.closes == 1 && commandsSent() == 2, "each recorded frame sent once, on the recorded channel only");
+    expect(has(summaryText, "RESULT: the flap closed") && has(summaryText, "did not acknowledge"),
+           "replay works without acknowledgements");
+    expect(commandsAfterConfirm(), "close sent only after the confirmation");
+  } else if (n == "talk_nothing") {
+    drive.present = true;
+    runTalk(b);
+    expect(testDone, "talk test finished");
+    expect(has(summaryText, "No switch frame was recorded whole"), "nothing heard");
+    expect(has(summaryText, "Replay: not tried"), "replay skipped");
+    expect(gateSeen == 0 && commandsSent() == 0, "nothing but probes sent");
+    expect(has(summaryText, "Acknowledgements: YES"), "the drive still answers the probe");
+  } else if (n == "talk_noconfirm") {
+    b.blumSwitch = true;
+    b.confirm = false;
+    drive.present = true;
+    runTalk(b);
+    expect(testDone, "talk test finished after the gate timed out");
+    expect(gateSeen == 1 && commandsSent() == 0, "nothing sent without the confirmation");
+    expect(has(summaryText, "Replay: not sent, no confirmation within 90 s."), "timeout verdict");
+  } else if (n == "talk_skips") {
+    b.blumSwitch = true;
+    b.skipProbe = true;
+    b.skipAtGate = true;
+    drive.present = true;
+    runTalk(b);
+    expect(testDone, "talk test finished");
+    expect(has(summaryText, "Acknowledgements: not measured (the step was skipped)."), "skipped probe gives no verdict");
+    expect(!has(summaryText, "NONE"), "no clone verdict without measuring");
+    expect(gateSeen == 1 && commandsSent() == 0, "skipping at the question sends nothing");
+    expect(has(summaryText, "Replay: not sent (the step was skipped"), "replay skipped");
+  } else if (n == "talk_early") {
+    b.blumSwitch = true;
+    b.earlyConfirm = true;
+    drive.present = true;
+    runTalk(b);
+    expect(logHas("Nothing to confirm now."), "a confirmation before the question is refused");
+    expect(commandsAfterConfirm() && commandsSent() == 2, "close sent once, after the real confirmation");
+    expect(drive.closes == 1, "the drive acted once");
+  } else if (n == "talk_boot") {
+    b.blumSwitch = true;
+    b.bootTrick = true;
+    drive.present = true;
+    runTalk(b);
+    expect(logHas("MARK button"), "the press that began before the question only made a mark");
+    expect(commandsSent() == 2 && commandsAfterConfirm(), "the short press during the question sent the close");
+    expect(drive.closes == 1 && has(summaryText, "RESULT: the flap closed"), "replay done by BOOT");
+  } else if (n == "talk_brownout") {
+    b.blumSwitch = true;
+    drive.present = true;
+    sim::txHangAtUs = 108ULL * 1000000;   // during the acknowledgement step
+    runTalk(b);
+    expect(testDone, "the test does not hang when a send never completes");
+    expect(logHas("MODULE STOPPED ANSWERING during the send") || logHas("check frame 1 of 3"), "fault logged");
+    expect(logHas("why: the module had RESTARTED"), "its cause read from the registers");
+    expect(has(summaryText, "Sending: the module failed 1 time(s): 1 restart(s)"), "fault and cause in the summary");
+    expect(has(summaryText, "capacitor"), "the remedy for a restart");
+    expect(has(summaryText, "Acknowledgements: YES"), "the other rounds still count");
+    expect(has(summaryText, "in 4 of 4 rounds"), "the faulty address got its round on the second go");
+  } else if (n == "talk_dip_replay") {
+    b.blumSwitch = true;
+    b.dipAtConfirm = true;
+    drive.present = true;
+    runTalk(b);
+    expect(logHas("check frame 1 of 3: the module did not finish it"), "the warm-up frame took the dip");
+    expect(logHas("why: the module had RESTARTED"), "cause logged");
+    expect(commandsSent() == 2 && commandsAfterConfirm(), "the recorded close still went, once");
+    expect(drive.closes == 1 && has(summaryText, "RESULT: the flap closed"), "replay done");
+    expect(has(summaryText, "1 restart(s)"), "the dip in the summary");
+  } else if (n == "txtest") {
+    setup();
+    runFor(1, b);
+    sim::txStuckAtUs = sim::nowUs + 2000000;
+    sim::txHangAtUs = sim::nowUs + 6000000;
+    type("txtest nowifi\n");
+    runFor(30, b);
+    expect(logHas("=== txtest finished ==="), "txtest finishes");
+    expect(logHas("finished (Wi-Fi off). Old way: 1 failed of 240 frames. Current way: 1 failed of 720 frames"),
+           "960 frames, the two faults counted");
+    expect(logHas("why: the frame was never sent although the module was ready"), "CE fault named");
+    expect(logHas("why: the module had RESTARTED"), "restart named");
+    expect(logHas("restarted 1, no answer 0, all zeros 0, powered down 0, never sent 1"), "causes counted");
+    bool onlyWarm = !sim::sent.empty();
+    for (auto& t : sim::sent) onlyWarm &= t.payload.size() == 1 && t.addr[0] == 0xE7 && t.addr[4] == 0xE7;
+    expect(onlyWarm, "only one-byte frames to E7 E7 E7 E7 E7");
+    expect(sim::wifiStops == 1 && sim::wifiUp, "Wi-Fi off during txtest, back after");
+    expect(mode == IDLE && !txtOn, "idle afterwards");
+  } else if (n == "txtest_race") {
+    // The fault seen on the board (r010): whatHappened() clears a MAX_RT
+    // that rose mid-command, so the chip sends the frame all over again.
+    sim::clearRace = 0.4;
+    setup();
+    runFor(1, b);
+    type("txtest\n");
+    runFor(30, b);
+    expect(logHas("=== txtest finished ==="), "txtest finishes");
+    expect(!logHas("Old way: 0 failed"), "the old way loses send ends");
+    expect(logHas("Current way: 0 failed of 720 frames"), "the current way loses none");
+    expect(logHas("OBSERVE_TX 25") || logHas("OBSERVE_TX 35"), "registers as on the board: 2 or 3 lost, 5 retries");
+    expect(logHas("had not reported the end of the send"), "named as on the board");
+  } else if (n == "talk_nomodule") {
+    sim::moduleA = false;
+    runTalk(b);
+    expect(testDone && has(summaryText, "Module: NO ANSWER"), "no module verdict");
+    expect(sim::sent.empty(), "nothing sent");
   } else if (n == "manual") {
     setup();
     runFor(1, b);
@@ -274,6 +611,19 @@ static void scenario(const char* name) {
     type("stop\nfiles\ndump r001.log\n");
     runFor(0.5, b);
     expect(logHas("----- begin r001.log"), "dump prints the log");
+    b.blumSwitch = true;
+    type("exact 52\n");
+    runFor(0.5, b);
+    expect(mode == EXACT && exactCh == 52, "exact 52");
+    blumPress(sim::nowUs + 100000, false);
+    runFor(1, b);
+    expect(exactFrames == 4 && logHas("ch 52 x1  DD 51 A7 F3 01  pid 2  ack-req  len 14"), "exact listening prints frames");
+    expect(logHas("<- switch message 0x0B, byte 12 = 0x10"), "frame kind named");
+    type("confirm\n");
+    runFor(0.1, b);
+    expect(logHas("Nothing to confirm now.") && sim::sent.empty(), "confirm outside the test sends nothing");
+    type("stop\n");
+    runFor(0.1, b);
     std::string bad = server.request("/file", {{"n", "../x"}});
     expect(server.code() == 400, "bad file name refused");
   } else {
@@ -296,7 +646,9 @@ static void scenario(const char* name) {
 
 int main(int argc, char** argv) {
   const char* all[] = {"quiet", "bursty", "blum1m", "blum2m52", "energy", "nomodule", "refuse2byte", "fault", "push",
-                       "manual"};
+                       "manual", "talk_ok", "talk_rolling", "talk_noack", "talk_nothing", "talk_noconfirm",
+                       "talk_skips", "talk_early", "talk_boot", "talk_brownout", "talk_dip_replay", "talk_nomodule",
+                       "txtest", "txtest_race"};
   std::vector<const char*> names;
   for (int i = 1; i < argc; i++) names.push_back(argv[i]);
   if (names.empty()) names.assign(std::begin(all), std::end(all));
@@ -312,7 +664,7 @@ int main(int argc, char** argv) {
     int status = 0;
     waitpid(pid, &status, 0);
     bool ok = WIFEXITED(status) && WEXITSTATUS(status) == 0;
-    std::printf("sim %-12s %s\n", name, ok ? "passed" : "FAILED");
+    std::printf("sim %-15s %s\n", name, ok ? "passed" : "FAILED");
     failed += !ok;
   }
   return failed ? 1 : 0;
