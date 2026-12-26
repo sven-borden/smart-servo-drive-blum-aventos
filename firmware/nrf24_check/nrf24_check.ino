@@ -74,6 +74,8 @@ int scanSweep = 0;          // sweeps done in the running scan
 bool scanDone = false;      // scanHits holds a complete scan
 
 uint32_t watchSince = 0, watchEvents = 0;
+uint16_t watchThreshold[2] = {1, 1};     // samples per 250 ms window that count as a burst
+static const uint32_t WATCH_LEARN_MS = 5000;
 uint32_t watchLastHit[2] = {0, 0};
 uint16_t watchCount[2] = {0, 0};
 uint32_t watchWindowStart = 0;
@@ -325,9 +327,10 @@ static void cmdWatch() {
   watchEvents = 0;
   watchCount[0] = watchCount[1] = 0;
   watchLastHit[0] = watchLastHit[1] = 0;
+  watchThreshold[0] = watchThreshold[1] = 1;
   mode = WATCH;
   stamp();
-  out.println("Watching channels 4 and 10. Press the Blum switch: each burst prints a line.");
+  out.println("Watch: learning the background on channels 4 and 10 for 5 s. Do not press the switch yet.");
   endLine();
 }
 
@@ -345,16 +348,31 @@ static void watchStep() {
   }
   uint32_t now = millis();
   if (now - watchWindowStart < 250) return;
+  bool learning = now - watchSince < WATCH_LEARN_MS;
   for (int i = 0; i < 2; i++) {
-    if (watchCount[i] && now - watchLastHit[i] > 1000) {   // a new burst after 1 s of quiet
+    uint16_t n = watchCount[i];
+    watchCount[i] = 0;
+    if (learning) {
+      // Background: a burst must beat the busiest quiet window seen while learning.
+      if (n + 1 > watchThreshold[i]) watchThreshold[i] = n + 1;
+      continue;
+    }
+    if (n < watchThreshold[i]) continue;
+    if (now - watchLastHit[i] > 1000) {   // a new burst after 1 s of quiet
       stamp();
-      out.printf("signal on ch %u (%u MHz)\n", chans[i], 2400 + chans[i]);
+      out.printf("signal on ch %u (%u MHz), %u samples (background up to %u)\n", chans[i], 2400 + chans[i], n,
+                 watchThreshold[i] - 1);
       endLine();
       watchEvents++;
       flashFrameUntil = now + 150;
     }
-    if (watchCount[i]) watchLastHit[i] = now;
-    watchCount[i] = 0;
+    watchLastHit[i] = now;
+  }
+  if (learning && now - watchSince + 250 >= WATCH_LEARN_MS) {
+    stamp();
+    out.printf("Watching. Background: up to %u samples on ch 4, %u on ch 10 per 250 ms. Press the Blum switch now.\n",
+               watchThreshold[0] - 1, watchThreshold[1] - 1);
+    endLine();
   }
   watchWindowStart = now;
 }
@@ -832,6 +850,26 @@ static void readButton(uint32_t now) {
 
 // ---------- main ----------
 
+// With a computer on the native USB port, wait for it to take long output
+// (the module details are about 900 characters); without one, drop the text
+// at once instead of slowing the radio loop. The recording and the page get
+// everything either way.
+static void updateSerialTimeout(uint32_t now) {
+#if defined(ARDUINO_USB_MODE) && ARDUINO_USB_MODE && ARDUINO_USB_CDC_ON_BOOT
+  static uint32_t lastCheck = 0;
+  static int lastHost = -1;
+  if (now - lastCheck < 500 && lastHost >= 0) return;
+  lastCheck = now;
+  int host = HWCDC::isPlugged() ? 1 : 0;
+  if (host != lastHost) {
+    Serial.setTxTimeoutMs(host ? 100 : 0);
+    lastHost = host;
+  }
+#else
+  (void)now;
+#endif
+}
+
 static String line;
 
 void setup() {
@@ -842,9 +880,10 @@ void setup() {
   pinMode(B_CE, OUTPUT); digitalWrite(B_CE, LOW);
   pinMode(BOOT_PIN, INPUT_PULLUP);
   Serial.begin(115200);
-  Serial.setTxTimeoutMs(0);   // never wait for a computer that is not there
+  Serial.setTxTimeoutMs(0);   // until a computer is seen: never wait for one that is not there
   uint32_t t0 = millis();
   while (!Serial && millis() - t0 < 2000) delay(10);
+  updateSerialTimeout(millis());
   SPI.begin(PIN_SCK, PIN_MISO, PIN_MOSI);
 
   storageOk = LittleFS.begin(true);   // formats the flash partition on first use
@@ -857,6 +896,7 @@ void setup() {
 }
 
 void loop() {
+  updateSerialTimeout(millis());
   while (Serial.available()) {
     char c = (char)Serial.read();
     if (c == '\r') continue;
