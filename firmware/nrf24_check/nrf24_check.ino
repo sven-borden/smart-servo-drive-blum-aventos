@@ -55,7 +55,7 @@
  * The nRF24L01 sends only in three places. During "self", on channel 80 (2480 MHz)
  * at the lowest power. During "txtest", one-byte frames to E7 E7 E7 E7 E7. During
  * the talk test: one-byte frames that carry no Blum command to ask the drive for
- * an acknowledgement, each after a warm-up frame to E7 E7 E7 E7 E7, and the
+ * an acknowledgement, each after a check frame to E7 E7 E7 E7 E7, and the
  * switch's recorded "close" message, only after the user confirms. The board's own Wi-Fi uses
  * Wi-Fi channel 13 (2461-2483 MHz, nRF channels 61-83), clear of Blum's 2404,
  * 2410 and 2452 MHz.
@@ -677,8 +677,8 @@ uint16_t txFaultKinds[talk::TXF_COUNT];
 // txtest: how often the module fails to finish a send, by the way it is started.
 static const int TXT_WAYS = 4, TXT_GROUPS = 20, TXT_FRAMES = 12, TXT_SHOWN = 6;
 static const char *const TXT_WAY_NAME[TXT_WAYS] = {
-    "fresh start for each group, low power", "fresh start for each group, high power",
-    "fresh start, then 20 ms before the first frame", "no restart between groups"};
+    "old way (status cleared at every look, as up to af13a2d)", "fresh start for each group, low power",
+    "fresh start for each group, high power", "no restart between groups"};
 bool txtOn = false, txtWifiWas = false, txtNoWifi = false;
 int txtWay = 0, txtGroup = 0, txtShown = 0;
 uint16_t txtFrames[TXT_WAYS], txtStarts[TXT_WAYS], txtFirst[TXT_WAYS], txtLater[TXT_WAYS];
@@ -1418,7 +1418,7 @@ static bool sumModule() {
       sumLine("Wiring: %u register read errors%s. Resolder or shorten the four SPI wires.", spiErr,
               slowSpi ? " at 4 MHz; the test ran at 1 MHz" : "");
     if (moduleFaults)
-      sumLine("Module dropped out %lu time(s) during the test and was restarted (loose wire or supply dip).",
+      sumLine("Module faults during the test: %lu, each explained in the log where it happened.",
               (unsigned long)moduleFaults);
   }
   sumLine("Board start: %s.%s", bootReason, bootWarn ? " Use a stronger charger or another cable." : "");
@@ -1572,24 +1572,44 @@ static bool setupTx(RF24 &r, const uint8_t air[5], uint8_t ch, bool high) {
 // to). Returns 1 if acknowledged, 0 if not, -1 if the module did not finish:
 // then txFaultRegs holds its registers as they were, and txFaultAllOnes says
 // whether the status read FF rather than the deadline passing.
+//
+// The status is only read while waiting (update(), a NOP), and cleared once a
+// flag shows. Until af13a2d this polled with whatHappened(), which clears the
+// flags at every look: a flag raised between the chip handing out the status
+// byte and the clear was lost. A lost MAX_RT left the frame in the FIFO with
+// CE high, so the chip sent it all over again; on the board (26.12.2026,
+// r010) 55 of 1920 frames ran into the deadline that way, every one showing
+// 5 retransmissions done, no flag, 2 or 3 lost packets, settings intact.
+// txPollClears brings the old way back, for txtest to compare.
 static const uint32_t TX_DEADLINE_MS = 25;   // 6 tries of a 14-byte frame take under 10 ms
+static const uint8_t ST_TX_DS = 0x20, ST_MAX_RT = 0x10, ST_FLAGS = 0x70;
+bool txPollClears = false;
 static int txFrame(RF24 &r, const uint8_t *payload, uint8_t len) {
   r.flush_tx();
+  r.clearStatusFlags(ST_FLAGS);
   r.startFastWrite(payload, len, false);
   uint32_t t0 = millis();
   for (;;) {
     // Decided before the look, so the loop being held up between the two
     // cannot pass for a module that never finished.
     bool late = millis() - t0 > TX_DEADLINE_MS;
-    bool sent = false, failed = false, rx = false;
-    r.whatHappened(sent, failed, rx);
-    if ((sent || failed) && !(sent && failed)) {
-      r.ce(LOW);
-      if (failed) r.flush_tx();
-      return sent ? 1 : 0;
+    uint8_t status;
+    if (txPollClears) {
+      bool sent = false, failed = false, rx = false;
+      r.whatHappened(sent, failed, rx);
+      status = (uint8_t)((sent ? ST_TX_DS : 0) | (failed ? ST_MAX_RT : 0) | (sent && failed ? 0x80 : 0));
+    } else {
+      status = r.update();
     }
-    if (late || (sent && failed)) {   // both flags at once: the status read FF
-      txFaultAllOnes = sent && failed;
+    bool allOnes = status & 0x80;   // bit 7 of the status always reads 0 on a working chip
+    if (!allOnes && (status & (ST_TX_DS | ST_MAX_RT))) {
+      r.ce(LOW);
+      r.clearStatusFlags(ST_FLAGS);
+      if (status & ST_MAX_RT) r.flush_tx();
+      return (status & ST_TX_DS) ? 1 : 0;
+    }
+    if (late || allOnes) {
+      txFaultAllOnes = allOnes;
       r.encodeRadioDetails(txFaultRegs);   // before anything below changes them
       r.ce(LOW);
       r.flush_tx();
@@ -1616,12 +1636,11 @@ static int txFaultExplain() {
   return k;
 }
 
-// The first frame after the module wakes up failed more often than the
-// others (4 of 6 faults on the first home run, 26.12.2026). So a frame to an
-// address no Blum device listens to goes first, and the real address is set
-// only once that one went through: up to 3 tries, each from a fresh start.
-// Returns false if the module never got a frame out; *faults counts the
-// failed warm-ups.
+// A check that the module sends at all before the real address is set: a
+// frame to an address no Blum device listens to, up to 3 tries, each from a
+// fresh start. A restart or a dead module then shows on this frame, never on
+// the recorded close. Returns false if the module never got a frame out;
+// *faults counts the failed tries.
 static const uint8_t WARM_AIR[5] = {0xE7, 0xE7, 0xE7, 0xE7, 0xE7};
 static bool setupTxWarm(RF24 &r, const uint8_t air[5], uint8_t ch, bool high, uint16_t *faults) {
   for (int a = 0; a < 3; a++) {
@@ -1635,7 +1654,7 @@ static bool setupTxWarm(RF24 &r, const uint8_t air[5], uint8_t ch, bool high, ui
     }
     if (faults) (*faults)++;
     moduleFaults++;
-    out.printf("\n  warm-up frame %d of 3: the module did not finish it\n", a + 1);
+    out.printf("\n  check frame %d of 3: the module did not finish it\n", a + 1);
     txFaultExplain();
     r.powerDown();
   }
@@ -2006,14 +2025,19 @@ static void sumTxFaults() {
   uint16_t silent = txFaultKinds[talk::TXF_NO_ANSWER] + txFaultKinds[talk::TXF_ZEROS];
   uint16_t unsent = txFaultKinds[talk::TXF_NOT_SENT];
   uint16_t late = txFaultKinds[talk::TXF_LATE];
-  uint16_t other = total - restarts - silent - unsent - late;
+  uint16_t unfinished = txFaultKinds[talk::TXF_STUCK];
+  uint16_t other = total - restarts - silent - unsent - late - unfinished;
   sumLine("Sending: the module failed %u time(s): %u restart(s), %u without any answer, %u frame(s) never sent, "
-          "%u late, %u other (the cause of each is in the log).", total, restarts, silent, unsent, late, other);
+          "%u not reported finished, %u late, %u other (the cause of each is in the log).", total, restarts, silent,
+          unsent, unfinished, late, other);
   if (restarts)
     sumLine("A restart means the module's supply dropped while it sent: solder a capacitor (10 uF or more) across "
             "its supply pins (GND and VCC), right at the module.");
   if (silent) sumLine("No answer at all means a wire or the 3.3 V supply: resolder the module's wires.");
   if (unsent) sumLine("A frame never sent although the module was ready points to the CE wire (GPIO 1): resolder it.");
+  if (unfinished)
+    sumLine("A send not reported finished, with the module's settings intact, is not a wiring or supply sign: send "
+            "me the log.");
   if (late) sumLine("A late send is the board being busy, not the module: nothing to fix.");
   if (other) sumLine("For the other faults, send me the log.");
 }
@@ -2594,27 +2618,32 @@ static void cmdDump(const char *name) {
 
 // ---------- txtest: does the module finish its sends? ----------
 // Frames to E7 E7 E7 E7 E7, an address no Blum device listens to, on channels
-// 4, 52 and 10 in turn, in groups of 12 like the probe: 20 groups for each of
-// 4 ways of starting the module. Nothing acknowledges them, so each frame
-// takes its 6 tries (about 9 ms). One group per pass of loop(), so the page
-// keeps answering. "txtest nowifi" switches Wi-Fi off meanwhile.
+// 4, 52 and 10 in turn, in groups of 12 like the probe, 20 groups each way:
+// first the old way of waiting for the end of a send (status cleared at every
+// look), for comparison, then the current way with a fresh start before each
+// group at low power, at high power, and with no restart. Nothing acknowledges
+// the frames, so each takes its 6 tries (about 9 ms). One group per pass of
+// loop(), so the page keeps answering. "txtest nowifi" switches Wi-Fi off
+// meanwhile.
 
 static void txtestFinish(bool stopped) {
   txtOn = false;
+  txPollClears = false;
   RF24 *r = listener();
   if (r) r->powerDown();
   uint16_t frames = 0, starts = 0, first = 0, later = 0;
-  for (int w = 0; w < TXT_WAYS; w++) {
+  for (int w = 1; w < TXT_WAYS; w++) {   // the current way only
     frames += txtFrames[w];
     starts += txtStarts[w];
     first += txtFirst[w];
     later += txtLater[w];
   }
   stamp();
-  out.printf("txtest %s (Wi-Fi %s): %u frames, %u failed. First frame after a start: %u failed of %u. Later frames: "
-             "%u failed of %u.\n", stopped ? "stopped" : "finished", txtNoWifi ? "off" : "on", frames, first + later,
-             first, starts, later, frames - starts);
-  out.printf("By cause: restarted %u, no answer %u, all zeros %u, powered down %u, never sent %u, stuck %u, late %u, "
+  out.printf("txtest %s (Wi-Fi %s). Old way: %u failed of %u frames. Current way: %u failed of %u frames (first frame "
+             "after a start: %u of %u; later frames: %u of %u).\n", stopped ? "stopped" : "finished",
+             txtNoWifi ? "off" : "on", txtFirst[0] + txtLater[0], txtFrames[0], first + later, frames, first, starts,
+             later, frames - starts);
+  out.printf("By cause, both ways: restarted %u, no answer %u, all zeros %u, powered down %u, never sent %u, stuck %u, late %u, "
              "other %u.\n", txFaultKinds[talk::TXF_RESTARTED], txFaultKinds[talk::TXF_NO_ANSWER],
              txFaultKinds[talk::TXF_ZEROS], txFaultKinds[talk::TXF_POWERED_DOWN], txFaultKinds[talk::TXF_NOT_SENT],
              txFaultKinds[talk::TXF_STUCK], txFaultKinds[talk::TXF_LATE], txFaultKinds[talk::TXF_OTHER]);
@@ -2629,7 +2658,8 @@ static void txtestTick() {
   RF24 *r = listener();
   if (!r) { txtestFinish(true); return; }
   int w = txtWay;
-  bool high = w == 1 || (w >= 2 && txtGroup % 2 == 1);
+  bool high = w == 2 || (w != 1 && txtGroup % 2 == 1);
+  txPollClears = w == 0;
   bool ok = true, afterStart = false;
   if (w != 3 || txtGroup == 0) {
     ok = setupTx(*r, WARM_AIR, TX_ORDER[0], high);
@@ -2644,7 +2674,6 @@ static void txtestTick() {
     txtestFinish(true);
     return;
   }
-  if (w == 2) delay(20);
   const uint8_t zero = 0x00;
   for (int i = 0; i < TXT_FRAMES; i++) {
     uint8_t ch = TX_ORDER[i % cab::NCH];
@@ -2707,7 +2736,8 @@ static void cmdTxTest(bool noWifi) {
   txtWifiWas = false;
   stamp();
   out.printf("txtest: %d ways x %d groups x %d one-byte frames to E7 E7 E7 E7 E7 (no Blum device listens there) on "
-             "channels 4, 52 and 10, Wi-Fi %s. About 12 s.\n", TXT_WAYS, TXT_GROUPS, TXT_FRAMES, noWifi ? "off" : "on");
+             "channels 4, 52 and 10, Wi-Fi %s; the first way is the old one, for comparison. About 12 s.\n", TXT_WAYS,
+             TXT_GROUPS, TXT_FRAMES, noWifi ? "off" : "on");
   endLine();
   if (noWifi && wifiOn) {
     txtWifiWas = true;

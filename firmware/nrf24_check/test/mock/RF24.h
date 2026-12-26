@@ -41,6 +41,7 @@ extern double rpdBurstsPerSec; // background bursts per second and channel on th
 extern uint64_t corruptAtUs;   // when the channel register gets scrambled once (0: never)
 extern uint64_t txHangAtUs;    // the first send from then on never completes, and the chip resets (0: never)
 extern uint64_t txStuckAtUs;   // the first send from then on never starts, registers intact (CE lost; 0: never)
+extern double clearRace;       // share of send ends whatHappened() clears unseen (the flag rose mid-command)
 uint32_t rnd();
 struct TxResult {
   bool acked;
@@ -86,6 +87,7 @@ class RF24 {
   void setChannel(uint8_t ch) {
     spi(1);
     regs(ce_).ch = ch > 125 ? 125 : ch;
+    regs(ce_).plos = 0;   // writing RF_CH resets the lost-packet count
     regs(ce_).listenSince = sim::nowUs;
   }
   uint8_t getChannel() {
@@ -176,23 +178,45 @@ class RF24 {
     r.ptx.ok = r.ptx.acked || noAckWanted;
     int attempts = r.ptx.acked ? res.arc + 1 : (noAckWanted ? 1 : r.arcMax + 1);
     r.ptx.arc = r.ptx.acked ? res.arc : (noAckWanted ? 0 : r.arcMax);
-    r.ptx.doneAt = sim::nowUs + (uint64_t)attempts * (130 + 8 + 49 + len * 8 + 16 + (r.ard + 1) * 250);
+    r.ptx.cycleUs = (uint64_t)attempts * (130 + 8 + 49 + len * 8 + 16 + (r.ard + 1) * 250);
+    r.ptx.doneAt = sim::nowUs + r.ptx.cycleUs;
     r.ptx.ackPayload = res.ackPayload;
   }
+  // Reads the status and clears every flag in one command, as RF24 does.
   void whatHappened(bool& txOk, bool& txFail, bool& rxReady) {
     spi(1);
     txOk = txFail = rxReady = false;
     if (!present()) { txOk = txFail = rxReady = true; return; }   // nobody drives MISO: the status reads 0xFF
     Regs& r = regs(ce_);
-    if (!r.ptx.active || r.ptx.hang || sim::nowUs < r.ptx.doneAt) return;
-    r.ptx.active = false;
-    r.arc = r.ptx.arc;
-    txOk = r.ptx.ok;
-    txFail = !r.ptx.ok;
-    if (r.ptx.acked && !r.ptx.ackPayload.empty()) {
-      push(r, 0, r.ptx.ackPayload.data(), r.ptx.ackPayload.size(), true);
-      rxReady = true;
+    uint8_t f = txFlags(r);
+    if (f == 0x10 && sim::clearRace > 0 && (sim::rnd() % 10000) < sim::clearRace * 10000) {
+      // MAX_RT rose after the status byte went out and the clear wiped it:
+      // the frame is still queued and CE high, so the chip sends it all again.
+      r.plos++;
+      r.arc = r.arcMax;
+      r.ptx.doneAt = sim::nowUs + r.ptx.cycleUs;
+      return;
     }
+    if (!f) return;
+    txOk = f & 0x20;
+    txFail = f & 0x10;
+    rxReady = finishTx(r);
+  }
+  // NOP: the status byte, nothing cleared.
+  uint8_t update() {
+    spi(1);
+    if (!present()) return 0xFF;
+    Regs& r = regs(ce_);
+    uint8_t f = txFlags(r);
+    if (f == 0x20 && r.ptx.acked && !r.ptx.ackPayload.empty()) return 0x40 | 0x20;   // ack payload in pipe 0
+    return (uint8_t)((r.fifo.empty() ? 0x0E : r.fifo.front().pipe << 1) | f);
+  }
+  uint8_t clearStatusFlags(uint8_t flags) {
+    uint8_t st = update();
+    if (!present()) return st;
+    Regs& r = regs(ce_);
+    if ((flags & 0x30) && txFlags(r)) finishTx(r);
+    return st;
   }
   void ce(bool level) { digitalWrite(ce_, level ? HIGH : LOW); }
   uint8_t flush_tx() {
@@ -216,7 +240,7 @@ class RF24 {
     d[5] = r.ch;
     d[6] = (uint8_t)(r.pa << 1 | (r.rate == RF24_2MBPS ? 0x08 : (r.rate == RF24_250KBPS ? 0x20 : 0)));
     d[7] = r.fifo.empty() ? 0x0E : (uint8_t)(r.fifo.front().pipe << 1);
-    d[8] = r.arc & 0x0F;
+    d[8] = (uint8_t)((r.plos > 15 ? 15 : r.plos) << 4 | (r.arc & 0x0F));
     memcpy(d + 24, r.tx, 5);
     d[35] = (uint8_t)((r.ptx.active ? 0x00 : 0x10) | (r.fifo.empty() ? 0x01 : 0));
     d[36] = r.dpl ? 0x3F : 0;
@@ -284,7 +308,7 @@ class RF24 {
   struct PendingTx {
     bool active = false, hang = false, acked = false, ok = false;
     uint8_t arc = 0;
-    uint64_t doneAt = 0;
+    uint64_t doneAt = 0, cycleUs = 0;
     std::vector<uint8_t> ackPayload;
   };
   struct Regs {
@@ -293,7 +317,7 @@ class RF24 {
     uint8_t pipe[2][5] = {{0xE7, 0xE7, 0xE7, 0xE7, 0xE7}, {0xC2, 0xC2, 0xC2, 0xC2, 0xC2}};
     uint8_t last[6] = {0, 0, 0xC3, 0xC4, 0xC5, 0xC6};
     uint8_t tx[5] = {0xE7, 0xE7, 0xE7, 0xE7, 0xE7};
-    uint8_t width = 32, ard = 0, arcMax = 3, arc = 0;
+    uint8_t width = 32, ard = 0, arcMax = 3, arc = 0, plos = 0;
     int pa = 0;
     rf24_datarate_e rate = RF24_1MBPS;
     bool crc = true, crc16 = true, enAA = true, dpl = false, rx = false, powered = false, masks = false;
@@ -305,6 +329,21 @@ class RF24 {
     return t;
   }
   static Regs& regs(uint8_t ce) { return table()[ce]; }
+  // TX_DS (20) or MAX_RT (10) once the pending frame's tries are over, else 0.
+  static uint8_t txFlags(const Regs& r) {
+    if (!r.ptx.active || r.ptx.hang || sim::nowUs < r.ptx.doneAt) return 0;
+    return r.ptx.ok ? 0x20 : 0x10;
+  }
+  // The end of a send taken in: true if an acknowledgement payload arrived.
+  bool finishTx(Regs& r) {
+    r.ptx.active = false;
+    r.arc = r.ptx.arc;
+    if (r.ptx.acked && !r.ptx.ackPayload.empty()) {
+      push(r, 0, r.ptx.ackPayload.data(), r.ptx.ackPayload.size(), true);
+      return true;
+    }
+    return false;
+  }
   bool present() const { return ce_ == 1 ? sim::moduleA : false; }
   static void spi(int ops) { sim::nowUs += 4 + 3 * ops; }
   bool listening(const Regs& r) const { return r.powered && r.rx && sim::pinLevel[ce_ & 63]; }

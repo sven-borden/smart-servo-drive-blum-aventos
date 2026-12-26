@@ -173,7 +173,7 @@ enum TxFault {
   TXF_RESTARTED,     // registers back to their factory values: the chip restarted, its supply dropped
   TXF_POWERED_DOWN,  // set up, but its power-up bit is off
   TXF_NOT_SENT,      // set up and powered, the frame still waits to go: CE did not reach the chip
-  TXF_STUCK,         // set up and powered, stopped in the middle of its retransmissions
+  TXF_STUCK,         // set up and powered, retransmissions under way or done, no end reported
   TXF_LATE,          // the send did finish, after the deadline: the board was held up, not the module
   TXF_OTHER,
   TXF_COUNT
@@ -198,7 +198,7 @@ inline const char* txFaultName(int k) {
     case TXF_RESTARTED: return "the module had RESTARTED (registers back to factory values): its supply dropped";
     case TXF_POWERED_DOWN: return "the module was powered down";
     case TXF_NOT_SENT: return "the frame was never sent although the module was ready: the CE wire (GPIO 1)";
-    case TXF_STUCK: return "the module stopped in the middle of its retransmissions";
+    case TXF_STUCK: return "the module had not reported the end of the send (retransmissions done, frame still queued, settings intact)";
     case TXF_LATE: return "the send finished late: the board was held up, not the module";
     default: return "the registers look normal";
   }

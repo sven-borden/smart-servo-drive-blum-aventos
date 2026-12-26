@@ -30,6 +30,7 @@ double rpdBurstsPerSec = 4;
 uint64_t corruptAtUs = 0;
 uint64_t txHangAtUs = 0;
 uint64_t txStuckAtUs = 0;
+double clearRace = 0;
 bool bootDown = false;
 int wifiStarts = 0, wifiStops = 0;
 bool wifiUp = false;
@@ -437,7 +438,7 @@ static void scenario(const char* name) {
     b.frames = true;
     runTest(b);
     expect(logHas("MODULE FAULT"), "fault logged");
-    expect(has(summaryText, "Module dropped out 1 time"), "fault in summary");
+    expect(has(summaryText, "Module faults during the test: 1,"), "fault in summary");
     expect(has(summaryText, "Blum frames: YES"), "frames still found after the restart");
   } else if (n == "push") {
     b.frames = true;
@@ -543,7 +544,7 @@ static void scenario(const char* name) {
     sim::txHangAtUs = 108ULL * 1000000;   // during the acknowledgement step
     runTalk(b);
     expect(testDone, "the test does not hang when a send never completes");
-    expect(logHas("MODULE STOPPED ANSWERING during the send") || logHas("warm-up frame 1 of 3"), "fault logged");
+    expect(logHas("MODULE STOPPED ANSWERING during the send") || logHas("check frame 1 of 3"), "fault logged");
     expect(logHas("why: the module had RESTARTED"), "its cause read from the registers");
     expect(has(summaryText, "Sending: the module failed 1 time(s): 1 restart(s)"), "fault and cause in the summary");
     expect(has(summaryText, "capacitor"), "the remedy for a restart");
@@ -554,7 +555,7 @@ static void scenario(const char* name) {
     b.dipAtConfirm = true;
     drive.present = true;
     runTalk(b);
-    expect(logHas("warm-up frame 1 of 3: the module did not finish it"), "the warm-up frame took the dip");
+    expect(logHas("check frame 1 of 3: the module did not finish it"), "the warm-up frame took the dip");
     expect(logHas("why: the module had RESTARTED"), "cause logged");
     expect(commandsSent() == 2 && commandsAfterConfirm(), "the recorded close still went, once");
     expect(drive.closes == 1 && has(summaryText, "RESULT: the flap closed"), "replay done");
@@ -567,7 +568,8 @@ static void scenario(const char* name) {
     type("txtest nowifi\n");
     runFor(30, b);
     expect(logHas("=== txtest finished ==="), "txtest finishes");
-    expect(logHas("finished (Wi-Fi off): 960 frames, 2 failed"), "960 frames, the two faults counted");
+    expect(logHas("finished (Wi-Fi off). Old way: 1 failed of 240 frames. Current way: 1 failed of 720 frames"),
+           "960 frames, the two faults counted");
     expect(logHas("why: the frame was never sent although the module was ready"), "CE fault named");
     expect(logHas("why: the module had RESTARTED"), "restart named");
     expect(logHas("restarted 1, no answer 0, all zeros 0, powered down 0, never sent 1"), "causes counted");
@@ -576,6 +578,19 @@ static void scenario(const char* name) {
     expect(onlyWarm, "only one-byte frames to E7 E7 E7 E7 E7");
     expect(sim::wifiStops == 1 && sim::wifiUp, "Wi-Fi off during txtest, back after");
     expect(mode == IDLE && !txtOn, "idle afterwards");
+  } else if (n == "txtest_race") {
+    // The fault seen on the board (r010): whatHappened() clears a MAX_RT
+    // that rose mid-command, so the chip sends the frame all over again.
+    sim::clearRace = 0.4;
+    setup();
+    runFor(1, b);
+    type("txtest\n");
+    runFor(30, b);
+    expect(logHas("=== txtest finished ==="), "txtest finishes");
+    expect(!logHas("Old way: 0 failed"), "the old way loses send ends");
+    expect(logHas("Current way: 0 failed of 720 frames"), "the current way loses none");
+    expect(logHas("OBSERVE_TX 25") || logHas("OBSERVE_TX 35"), "registers as on the board: 2 or 3 lost, 5 retries");
+    expect(logHas("had not reported the end of the send"), "named as on the board");
   } else if (n == "talk_nomodule") {
     sim::moduleA = false;
     runTalk(b);
@@ -633,7 +648,7 @@ int main(int argc, char** argv) {
   const char* all[] = {"quiet", "bursty", "blum1m", "blum2m52", "energy", "nomodule", "refuse2byte", "fault", "push",
                        "manual", "talk_ok", "talk_rolling", "talk_noack", "talk_nothing", "talk_noconfirm",
                        "talk_skips", "talk_early", "talk_boot", "talk_brownout", "talk_dip_replay", "talk_nomodule",
-                       "txtest"};
+                       "txtest", "txtest_race"};
   std::vector<const char*> names;
   for (int i = 1; i < argc; i++) names.push_back(argv[i]);
   if (names.empty()) names.assign(std::begin(all), std::end(all));
