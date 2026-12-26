@@ -7,8 +7,8 @@ First test for the Stage 1 radio. It runs on the MuseLab nanoESP32-C6 with the n
 | What | How it was checked |
 |---|---|
 | ESB frame decoder and CRC (`esb.h`) | Computer-side test: `test/run.sh` passes, 0 false frames in 200 000 random captures |
-| Compiles for the ESP32-C6 | 8ba164a (with the page) on the owner's Mac: no errors or warnings, 1 106 867 bytes program (52 %), 53 480 bytes RAM. Earlier: bc087a8 (arduino-cli 1.6.0, esp32 core 3.3.13, RF24 1.6.2): no errors, no warnings with --warnings all; 290 532 bytes program, 16 000 bytes RAM |
-| On the board | 2026-12-26: module A answers; `scan`, `watch` and marks work over USB, Wi-Fi network and recording start (8ba164a). The first `watch` reported 5 background bursts in 6 s with no Blum near, hence the background learning added after. `sniff`, `self` and the page on a phone not tried yet |
+| Compiles for the ESP32-C6 | ffb21f8 on the owner's Mac: no errors or warnings with --warnings all, 1 107 289 bytes program (52 %), 53 496 bytes RAM (arduino-cli 1.6.0, esp32 core 3.3.13, RF24 1.6.2): no errors, no warnings with --warnings all; 290 532 bytes program, 16 000 bytes RAM |
+| On the board | 2026-12-26, ffb21f8 over USB: module A answers, full details print; Wi-Fi network and recording start; `watch` learns the background and then stays quiet with no Blum near (12 s); `sniff` on ch 4 gets 374 raw captures in 8 s, so the clone accepts the 2-byte promiscuous setup, and 0 frames (no Blum near). Not tried yet: the page on a phone, a real Blum frame, `self` |
 | Wi-Fi page | Page script checked in a browser against a stand-in server: no errors |
 
 ## Build
