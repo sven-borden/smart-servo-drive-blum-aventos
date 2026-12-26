@@ -7,7 +7,7 @@ First test for the Stage 1 radio. It runs on the MuseLab nanoESP32-C6 with the n
 | What | How it was checked |
 |---|---|
 | ESB frame decoder and CRC (`esb.h`) | Computer-side test: `test/run.sh` passes, 0 false frames in 200 000 random captures |
-| Compiles for the ESP32-C6 | Earlier pins compiled clean on the owner's Mac (arduino-cli 1.6.0, esp32 core 3.3.13, RF24 1.6.2). The pin change of 2026-12-26 is not recompiled yet |
+| Compiles for the ESP32-C6 | bc087a8 on the owner's Mac (arduino-cli 1.6.0, esp32 core 3.3.13, RF24 1.6.2): no errors, no warnings with --warnings all; 290 532 bytes program, 16 000 bytes RAM |
 | Everything on the board | Not yet run |
 
 ## Build
