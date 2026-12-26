@@ -117,7 +117,7 @@ static void cmdScan() {
   static uint16_t hits[126];
   memset(hits, 0, sizeof hits);
   const int sweeps = 100;
-  Serial.printf("Scanning channels 0-125 (2400-2525 MHz), %d sweeps, about 3 s ...\n", sweeps);
+  Serial.printf("Scanning channels 0-125 (2400-2525 MHz), %d sweeps, about 11 s ...\n", sweeps);
   for (int s = 0; s < sweeps; s++) {
     for (int ch = 0; ch < 126; ch++) {
       r->setChannel(ch);

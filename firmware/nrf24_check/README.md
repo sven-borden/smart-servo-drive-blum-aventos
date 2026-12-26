@@ -8,7 +8,7 @@ First test for the Stage 1 radio. It runs on the MuseLab nanoESP32-C6 with the n
 |---|---|
 | ESB frame decoder and CRC (`esb.h`) | Computer-side test: `test/run.sh` passes, 0 false frames in 200 000 random captures |
 | Compiles for the ESP32-C6 | bc087a8 on the owner's Mac (arduino-cli 1.6.0, esp32 core 3.3.13, RF24 1.6.2): no errors, no warnings with --warnings all; 290 532 bytes program, 16 000 bytes RAM |
-| Everything on the board | Not yet run |
+| On the board | 2026-12-26: module A answers and reports nRF24L01+; `scan` works (weak scattered activity, nothing on ch 4/10 without a switch press). `sniff` and `self` not run yet |
 
 ## Build
 
@@ -28,7 +28,7 @@ Type in the serial monitor and press Enter.
 | Command | What it does | Sends? |
 |---|---|---|
 | `i` | Asks both sockets for their registers. Runs at start-up too. | No |
-| `scan` | Carrier detect over channels 0–125, 100 sweeps. Press the Blum switch during it: channel 4 should light up. | No |
+| `scan` | Carrier detect over channels 0–125, 100 sweeps, about 11 s. Press the Blum switch during it: channel 4 should light up. | No |
 | `sniff` | Listens on channel 4 and prints every ESB frame with a valid CRC whose address starts with `DD`, with Blum's frame type. Enter stops. | No |
 | `sniff 10` | The same on channel 10, where pairing happens. | No |
 | `any` | Sniff also prints frames with other addresses. | No |
