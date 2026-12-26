@@ -1,0 +1,1648 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stage 1 wiring: ESP32-C6 and nRF24L01 on perfboard</title>
+<meta name="claude:search" content="A build sheet for wiring an nRF24L01 2.4 GHz radio module to a MuseLab nanoESP32-C6 board on a 22 by 27 hole perfboard. It has a schematic, the board seen from the top and from the soldering side, a wiring table and the first test commands. Looks like a clean engineering data sheet in wine red and white.">
+<!-- borden:start · the Borden Consulting brand, written by brand_page.py from the design system: change the system, not this block -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Sans+3:ital,wght@0,400..700;1,400..700&family=Source+Serif+4:ital,opsz,wght@0,8..60,400..600;1,8..60,400..600&family=Source+Code+Pro:wght@400..600&display=swap">
+<style id="borden">
+/* Borden Consulting — tokens. Generated from project/tokens.json by tools/build_tokens.py. Do not edit. */
+:root {
+  --surface: #F6F3F4;
+  --surface-raised: #FFFFFF;
+  --surface-tint: #F1E3E6;
+  --line: #E2DADC;
+  --line-strong: #8E8286;
+  --ink: #1B1416;
+  --ink-muted: #6A5F63;
+  --bordeaux: #6E1428;
+  --bordeaux-deep: #4A0C1A;
+  --on-bordeaux: #FBF6F7;
+  --rose: #E9A3B3;
+  --action: #6E1428;
+  --action-hover: #560E1E;
+  --on-action: #FBF6F7;
+  --link: #6E1428;
+  --focus: var(--link);
+  --success: #1D6B63;
+  --success-soft: #DFF1EE;
+  --warning: #7D5200;
+  --warning-soft: #FAEFD6;
+  --danger: #B4301C;
+  --danger-soft: #FBE6E1;
+  --info: #2B5C87;
+  --info-soft: #E2ECF5;
+  --chart-1: #6E1428;
+  --chart-2: #A64D63;
+  --chart-3: #8B8084;
+  --chart-4: #D4BDC2;
+  --shadow-overlay: 0 1px 2px rgba(27,20,22,0.06), 0 12px 32px rgba(27,20,22,0.12);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+  --surface: #141011;
+  --surface-raised: #1E1719;
+  --surface-tint: #3A1721;
+  --line: #372B2E;
+  --line-strong: #7F7074;
+  --ink: #F4EDEE;
+  --ink-muted: #AC9DA1;
+  --bordeaux: #6E1428;
+  --bordeaux-deep: #4A0C1A;
+  --on-bordeaux: #FBF6F7;
+  --rose: #E9A3B3;
+  --action: #B5335A;
+  --action-hover: #C4476B;
+  --on-action: #FFFFFF;
+  --link: #EB9DB0;
+  --focus: var(--link);
+  --success: #7FD1C4;
+  --success-soft: #0F2725;
+  --warning: #E5BE6A;
+  --warning-soft: #2E2408;
+  --danger: #F3A294;
+  --danger-soft: #35140E;
+  --info: #9CC3E6;
+  --info-soft: #122535;
+  --chart-1: #F0B3C1;
+  --chart-2: #CC5D77;
+  --chart-3: #6F6266;
+  --chart-4: #3D3235;
+  --shadow-overlay: 0 1px 2px rgba(0,0,0,0.4), 0 12px 32px rgba(0,0,0,0.5);
+  color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --surface: #141011;
+  --surface-raised: #1E1719;
+  --surface-tint: #3A1721;
+  --line: #372B2E;
+  --line-strong: #7F7074;
+  --ink: #F4EDEE;
+  --ink-muted: #AC9DA1;
+  --bordeaux: #6E1428;
+  --bordeaux-deep: #4A0C1A;
+  --on-bordeaux: #FBF6F7;
+  --rose: #E9A3B3;
+  --action: #B5335A;
+  --action-hover: #C4476B;
+  --on-action: #FFFFFF;
+  --link: #EB9DB0;
+  --focus: var(--link);
+  --success: #7FD1C4;
+  --success-soft: #0F2725;
+  --warning: #E5BE6A;
+  --warning-soft: #2E2408;
+  --danger: #F3A294;
+  --danger-soft: #35140E;
+  --info: #9CC3E6;
+  --info-soft: #122535;
+  --chart-1: #F0B3C1;
+  --chart-2: #CC5D77;
+  --chart-3: #6F6266;
+  --chart-4: #3D3235;
+  --shadow-overlay: 0 1px 2px rgba(0,0,0,0.4), 0 12px 32px rgba(0,0,0,0.5);
+  color-scheme: dark;
+}
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+  --space-9: 96px;
+  --space-10: 128px;
+  --radius-sm: 2px;
+  --radius-md: 3px;
+  --radius-lg: 4px;
+  --radius-pill: 999px;
+  --control-sm: 32px;
+  --control-md: 40px;
+  --control-lg: 48px;
+  --hairline: 1px;
+  --focus-width: 2px;
+  --container: 1120px;
+  --container-narrow: 720px;
+  --measure: 66ch;
+  --gutter: 24px;
+  --breakpoint-md: 768px;
+  --breakpoint-lg: 1024px;
+  --font-serif: "Source Serif 4", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --font-sans: "Source Sans 3", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-mono: "Source Code Pro", ui-monospace, Menlo, Consolas, monospace;
+  --font-system: system-ui, -apple-system, "Segoe UI Variable Display", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-rounded: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+}
+.display { font-family: var(--font-serif); font-size: 56px; line-height: 60px; font-weight: 500; letter-spacing: -0.02em; }
+.h1 { font-family: var(--font-serif); font-size: 40px; line-height: 46px; font-weight: 500; letter-spacing: -0.02em; }
+.h2 { font-family: var(--font-serif); font-size: 30px; line-height: 36px; font-weight: 500; letter-spacing: -0.015em; }
+.h3 { font-family: var(--font-serif); font-size: 24px; line-height: 30px; font-weight: 500; letter-spacing: -0.01em; }
+.h4 { font-family: var(--font-serif); font-size: 20px; line-height: 26px; font-weight: 500; letter-spacing: -0.01em; }
+.figure { font-family: var(--font-serif); font-size: 56px; line-height: 56px; font-weight: 500; letter-spacing: -0.02em; }
+.quote { font-family: var(--font-serif); font-size: 24px; line-height: 32px; font-weight: 400; font-style: italic; }
+.lead { font-family: var(--font-sans); font-size: 20px; line-height: 30px; font-weight: 400; }
+.body { font-family: var(--font-sans); font-size: 17px; line-height: 26px; font-weight: 400; }
+.body-sm { font-family: var(--font-sans); font-size: 15px; line-height: 22px; font-weight: 400; }
+.caption { font-family: var(--font-sans); font-size: 13px; line-height: 18px; font-weight: 400; }
+.label { font-family: var(--font-sans); font-size: 14px; line-height: 20px; font-weight: 500; }
+.button { font-family: var(--font-sans); font-size: 15px; line-height: 20px; font-weight: 500; letter-spacing: 0.01em; }
+.eyebrow { font-family: var(--font-sans); font-size: 12px; line-height: 16px; font-weight: 600; letter-spacing: 0.16em; }
+.code { font-family: var(--font-mono); font-size: 14px; line-height: 22px; font-weight: 400; }
+.slide-title { font-family: var(--font-serif); font-size: 152px; line-height: 160px; font-weight: 500; letter-spacing: -0.02em; }
+.slide-headline { font-family: var(--font-serif); font-size: 84px; line-height: 92px; font-weight: 500; letter-spacing: -0.02em; }
+.slide-figure { font-family: var(--font-serif); font-size: 172px; line-height: 164px; font-weight: 500; letter-spacing: -0.02em; }
+.slide-sub { font-family: var(--font-serif); font-size: 48px; line-height: 56px; font-weight: 500; letter-spacing: -0.01em; }
+.slide-body { font-family: var(--font-sans); font-size: 48px; line-height: 64px; font-weight: 400; }
+.slide-caption { font-family: var(--font-sans); font-size: 40px; line-height: 52px; font-weight: 400; }
+.slide-eyebrow { font-family: var(--font-sans); font-size: 32px; line-height: 40px; font-weight: 600; letter-spacing: 0.16em; }
+.slide-foot { font-family: var(--font-sans); font-size: 28px; line-height: 36px; font-weight: 600; letter-spacing: 0.14em; }
+
+
+/* Borden Consulting — component styles.
+   Every colour, size and radius comes from a token (tokens.css). Classes are prefixed bc-.
+   Loads after tokens.css. Fonts: Source Serif 4 and Source Sans 3, from dist/fonts.css or Google Fonts. */
+
+body { margin: 0; background: var(--surface); color: var(--ink); font-family: var(--font-sans); font-size: 15px; line-height: 22px; -webkit-font-smoothing: antialiased; }
+:where([class*="bc-"]), :where([class*="bc-"])::before, :where([class*="bc-"])::after { box-sizing: border-box; }
+
+/* Layout helpers used by the previews */
+.bc-demo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); padding: var(--space-5); }
+.bc-demo--stack { display: grid; align-items: start; gap: var(--space-5); }
+.bc-demo--flush { padding: 0; gap: 0; }
+
+/* ---------- Brand ---------- */
+
+/* A bordeaux field. Inside, the tokens point at their on-bordeaux versions, so every component follows without a
+   rule of its own: text, links and lines in on-bordeaux, the point in rose, the primary action reversed.
+   The field keeps the page's own values under --page-*. A component that paints a light ground of its own
+   inside the field (a card, an input, a badge) takes them back, and reads there as it does on the page. */
+.bc-on-bordeaux { background: var(--bordeaux); color: var(--on-bordeaux);
+  --page-ink: var(--ink); --page-ink-muted: var(--ink-muted); --page-link: var(--link); --page-focus: var(--focus);
+  --page-line: var(--line); --page-line-strong: var(--line-strong); --page-surface-tint: var(--surface-tint);
+  --page-action: var(--action); --page-action-hover: var(--action-hover); --page-on-action: var(--on-action); }
+.bc-on-bordeaux > * { --ink: var(--on-bordeaux); --ink-muted: var(--on-bordeaux); --link: var(--on-bordeaux); --focus: var(--on-bordeaux);
+  --line: var(--on-bordeaux); --line-strong: var(--on-bordeaux); --surface-tint: var(--bordeaux-deep);
+  --action: var(--on-bordeaux); --action-hover: var(--rose); --on-action: var(--bordeaux); --point: var(--rose); }
+.bc-on-bordeaux :is(.bc-card, .bc-stats, .bc-badge, .bc-tag, .bc-alert, .bc-menu, .bc-media__frame, .bc-slide__plate, .bc-slide__box, .bc-slide__option, .bc-slide__device--browser) {
+  --ink: var(--page-ink); --ink-muted: var(--page-ink-muted); --link: var(--page-link); --focus: var(--page-focus);
+  --line: var(--page-line); --line-strong: var(--page-line-strong); --surface-tint: var(--page-surface-tint);
+  --action: var(--page-action); --action-hover: var(--page-action-hover); --on-action: var(--page-on-action); --point: initial; }
+/* A control keeps its own text and border on its light ground; its focus ring stays on-bordeaux, on the field. */
+.bc-on-bordeaux :is(.bc-input, .bc-select, .bc-textarea, .bc-check input) { --ink: var(--page-ink); --ink-muted: var(--page-ink-muted); --line-strong: var(--page-line-strong); }
+
+/* Logo: an inline <svg class="bc-logo bc-logo--wordmark"><use href="#bc-wordmark"/></svg>. Set its height with --logo-h. */
+.bc-logo { display: block; flex: none; height: var(--logo-h, 28px); width: auto; overflow: visible;
+  --logo-word: var(--ink); --logo-point: var(--point, var(--link)); --logo-desc: var(--ink-muted); }
+.bc-logo--logo { aspect-ratio: 3668.25 / 1313.8; }
+.bc-logo--wordmark { aspect-ratio: 3668.25 / 743; }
+.bc-logo--mark { aspect-ratio: 847.25 / 664; }
+.bc-logo--reversed { --logo-word: var(--on-bordeaux); --logo-point: var(--rose); --logo-desc: var(--on-bordeaux); }
+.bc-appicon { display: grid; place-items: center; flex: none; width: var(--icon, 56px); aspect-ratio: 1; border-radius: 22%; background: var(--bordeaux); }
+.bc-appicon .bc-logo { height: 42%; --logo-word: var(--on-bordeaux); --logo-point: var(--rose); }
+
+/* The point: the logo's square full stop, reused as a device. */
+.bc-point::after { content: ""; display: inline-block; width: .1675em; height: .1675em; margin-left: .084em; background: var(--point, var(--link)); }
+.bc-points { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.bc-points li { position: relative; padding-left: var(--space-5); }
+.bc-points li::before { content: ""; position: absolute; left: 0; top: .58em; width: 6px; height: 6px; background: var(--point, var(--link)); }
+.bc-endmark { display: block; width: 8px; height: 8px; background: var(--point, var(--link)); }
+
+/* A guest: a product shown in its own colours. The page sets --guest-bg, --guest-ink and --guest-point on the
+   element, from the product's own palette. Inside, the tokens point at them, so every component follows. */
+.bc-guest { --surface: var(--guest-bg); --surface-raised: var(--guest-bg); --surface-tint: var(--guest-bg);
+  --ink: var(--guest-ink); --ink-muted: var(--guest-ink); --link: var(--guest-ink); --focus: var(--guest-ink);
+  --line: var(--guest-ink); --line-strong: var(--guest-ink);
+  --action: var(--guest-ink); --action-hover: var(--guest-ink); --on-action: var(--guest-bg);
+  background: var(--guest-bg); color: var(--guest-ink); }
+.bc-guest .bc-point::after, .bc-guest .bc-points li::before, .bc-guest .bc-endmark { background: var(--guest-point, var(--guest-ink)); }
+/* The guest's name: outlines placed like a logo, one <svg> per word, or the visitor's system face. */
+.bc-guest__name { margin: 0; color: var(--guest-ink); }
+.bc-guest__name svg { display: inline-block; width: auto; max-width: 100%; fill: currentColor; overflow: visible; }
+.bc-guest__name--system { font-family: var(--font-system); font-weight: 800; letter-spacing: -.03em; }
+.bc-guest__name--rounded { font-family: var(--font-rounded); font-weight: 700; letter-spacing: -.02em; }
+
+/* ---------- Actions ---------- */
+
+.bc-btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: var(--control-md); padding: 0 var(--space-4);
+  border: var(--hairline) solid transparent; border-radius: var(--radius-md); background: none; color: var(--ink);
+  font: 500 15px/20px var(--font-sans); letter-spacing: .01em; white-space: nowrap; text-decoration: none; cursor: pointer;
+  transition: background-color .12s, border-color .12s, color .12s; }
+.bc-btn--primary { background: var(--action); color: var(--on-action); }
+.bc-btn--primary:hover { background: var(--action-hover); }
+.bc-btn--secondary { border-color: var(--ink); }
+.bc-btn--secondary:hover { background: var(--surface-tint); }
+.bc-btn--text { min-height: 0; padding: 0; border-radius: 0; color: var(--link); text-decoration: underline; text-underline-offset: .32em; text-decoration-thickness: 1px; }
+.bc-btn--text:hover { text-decoration-thickness: 2px; }
+.bc-btn--sm { min-height: var(--control-sm); padding: 0 var(--space-3); font-size: 14px; }
+.bc-btn--lg { min-height: var(--control-lg); padding: 0 var(--space-5); font-size: 16px; }
+.bc-btn--text.bc-btn--sm, .bc-btn--text.bc-btn--lg { min-height: 0; padding: 0; }
+.bc-btn:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
+.bc-btn[disabled], .bc-btn[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
+
+.bc-link { color: var(--link); text-decoration: underline; text-underline-offset: .2em; text-decoration-thickness: 1px; }
+.bc-link:hover { text-decoration-thickness: 2px; }
+.bc-link:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; border-radius: var(--radius-sm); }
+
+/* ---------- Forms ---------- */
+
+.bc-field { display: grid; gap: var(--space-2); align-content: start; min-width: 0; }
+.bc-field__label { font: 500 14px/20px var(--font-sans); color: var(--ink); }
+.bc-field__help { margin: 0; font: 400 13px/18px var(--font-sans); color: var(--ink-muted); }
+.bc-field__error { display: flex; align-items: baseline; gap: var(--space-2); margin: 0; font: 500 13px/18px var(--font-sans); color: var(--danger); }
+.bc-field__error::before { content: ""; flex: none; width: 7px; height: 7px; background: currentColor; }
+.bc-input, .bc-select, .bc-textarea { display: block; width: 100%; min-width: 0; min-height: var(--control-md); padding: 0 var(--space-3);
+  border: var(--hairline) solid var(--line-strong); border-radius: var(--radius-lg); background-color: var(--surface-raised); color: var(--ink);
+  font: 400 15px/22px var(--font-sans); }
+.bc-textarea { min-height: 96px; padding-block: var(--space-2); resize: vertical; }
+.bc-input::placeholder, .bc-textarea::placeholder { color: var(--ink-muted); opacity: 1; }
+.bc-input:hover, .bc-select:hover, .bc-textarea:hover { border-color: var(--ink-muted); }
+.bc-input:focus-visible, .bc-select:focus-visible, .bc-textarea:focus-visible, .bc-input.is-focus { outline: var(--focus-width) solid var(--focus); outline-offset: 1px; border-color: var(--focus); }
+.bc-input[aria-invalid="true"], .bc-select[aria-invalid="true"], .bc-textarea[aria-invalid="true"] { border-color: var(--danger); }
+.bc-input[disabled], .bc-select[disabled], .bc-textarea[disabled] { opacity: .55; cursor: not-allowed; }
+.bc-select { appearance: none; -webkit-appearance: none; padding-right: var(--space-6);
+  background-image: linear-gradient(45deg, transparent 50%, var(--ink-muted) 50%), linear-gradient(135deg, var(--ink-muted) 50%, transparent 50%);
+  background-position: calc(100% - 18px) 50%, calc(100% - 13px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
+
+.bc-check { display: inline-flex; align-items: flex-start; gap: var(--space-2); font: 400 15px/22px var(--font-sans); color: var(--ink); cursor: pointer; }
+.bc-check input { appearance: none; -webkit-appearance: none; display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; margin: 2px 0 0;
+  border: var(--hairline) solid var(--line-strong); border-radius: var(--radius-sm); background: var(--surface-raised); cursor: pointer; }
+.bc-check input[type="radio"] { border-radius: 50%; }
+.bc-check input:checked { background: var(--action); border-color: var(--action); }
+.bc-check input[type="checkbox"]:checked::after { content: ""; width: 9px; height: 5px; border-left: 2px solid var(--on-action); border-bottom: 2px solid var(--on-action); transform: translateY(-1px) rotate(-45deg); }
+.bc-check input[type="radio"]:checked::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--on-action); }
+.bc-check input:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
+.bc-check input[disabled] { opacity: .5; cursor: not-allowed; }
+.bc-check--switch input[type="checkbox"] { position: relative; width: 36px; height: 20px; margin-top: 1px; border-radius: var(--radius-pill); }
+.bc-check--switch input[type="checkbox"]::after, .bc-check--switch input[type="checkbox"]:checked::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px;
+  border: 0; border-radius: 50%; background: var(--line-strong); transform: none; transition: transform .12s; }
+.bc-check--switch input[type="checkbox"]:checked::after { background: var(--on-action); transform: translateX(16px); }
+
+/* ---------- Status ---------- */
+
+.bc-badge { display: inline-flex; align-items: center; gap: var(--space-2); height: 24px; padding: 0 var(--space-3) 0 10px;
+  border: var(--hairline) solid var(--line); border-radius: var(--radius-pill); background: var(--surface-raised); color: var(--ink);
+  font: 500 13px/1 var(--font-sans); white-space: nowrap; }
+.bc-badge::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ink); }
+.bc-badge--active::before { background: var(--link); }
+.bc-badge--planned::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ink-muted); }
+
+.bc-tag { display: inline-flex; align-items: center; height: 24px; padding: 0 var(--space-3); border-radius: var(--radius-pill);
+  background: var(--surface-tint); color: var(--link); font: 600 12px/1 var(--font-sans); letter-spacing: .02em; white-space: nowrap; }
+.bc-tag--neutral { background: var(--line); color: var(--ink); }
+
+/* Each status has its own shape as well as its own colour: circle, diamond, square, ring. */
+.bc-alert, .bc-status { --a-ink: var(--info); --a-soft: var(--info-soft); }
+.bc-alert--success, .bc-status--success { --a-ink: var(--success); --a-soft: var(--success-soft); }
+.bc-alert--warning, .bc-status--warning { --a-ink: var(--warning); --a-soft: var(--warning-soft); }
+.bc-alert--danger, .bc-status--danger { --a-ink: var(--danger); --a-soft: var(--danger-soft); }
+.bc-alert { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 var(--space-3); padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg); background: var(--a-soft); color: var(--ink); font: 400 15px/22px var(--font-sans); }
+.bc-alert::before, .bc-status::before { content: ""; flex: none; width: 9px; height: 9px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--a-ink); }
+.bc-alert::before { grid-row: span 2; margin-top: 7px; }
+.bc-alert--success::before, .bc-status--success::before { background: var(--a-ink); }
+.bc-alert--warning::before, .bc-status--warning::before { border-radius: 0; background: var(--a-ink); transform: rotate(45deg) scale(.85); }
+.bc-alert--danger::before, .bc-status--danger::before { border-radius: 0; background: var(--a-ink); }
+.bc-alert__title { margin: 0; font-weight: 600; color: var(--a-ink); }
+.bc-alert__text { margin: 0; grid-column: 2; }
+.bc-status { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 26px; padding: 0 10px; border-radius: var(--radius-lg);
+  background: var(--a-soft); color: var(--a-ink); font: 500 13px/18px var(--font-sans); white-space: nowrap; }
+
+/* ---------- Data ---------- */
+
+.bc-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); border: var(--hairline) solid var(--line); border-radius: var(--radius-lg); background: var(--surface-raised); overflow: hidden; }
+.bc-stat { display: grid; gap: var(--space-1); align-content: start; margin: 0 0 0 -1px; padding: var(--space-3) var(--space-4); border-left: var(--hairline) solid var(--line); }
+.bc-stat__label { font: 400 13px/18px var(--font-sans); color: var(--ink-muted); }
+.bc-stat__value { margin: 0; font: 500 28px/32px var(--font-serif); letter-spacing: -.02em; font-variant-numeric: tabular-nums lining-nums; color: var(--ink); }
+.bc-stat__unit { margin-left: .4em; font: 500 12px/1 var(--font-sans); letter-spacing: 0; color: var(--ink-muted); }
+
+.bc-table { width: 100%; border-collapse: collapse; font: 400 15px/22px var(--font-sans); color: var(--ink); }
+.bc-table th { padding: var(--space-2) var(--space-3); border-bottom: var(--hairline) solid var(--line); text-align: left; font: 500 13px/18px var(--font-sans); color: var(--ink-muted); }
+.bc-table td { padding: var(--space-3); border-bottom: var(--hairline) solid var(--line); vertical-align: middle; }
+.bc-table .bc-num { text-align: right; font-variant-numeric: tabular-nums lining-nums; }
+.bc-table tr[aria-selected="true"] td { background: var(--surface-tint); }
+
+/* Bars carry their value as a label, so the chart reads without a legend and without colour. */
+.bc-bars { display: grid; gap: var(--space-3); justify-self: stretch; width: 100%; min-width: 0; font: 400 13px/18px var(--font-sans); color: var(--ink); }
+.bc-bars__row { display: grid; grid-template-columns: minmax(0, 8.5em) minmax(0, 1fr); gap: var(--space-3); align-items: center; }
+.bc-bars__label { color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bc-bars__group { display: grid; gap: 3px; }
+.bc-bar { display: flex; align-items: center; gap: var(--space-2); }
+.bc-bar i { display: block; flex: none; width: var(--v); max-width: calc(100% - 4.5em); height: 10px; border-radius: 1px; background: var(--chart-1); }
+.bc-bar b { font-weight: 500; font-variant-numeric: tabular-nums lining-nums; white-space: nowrap; }
+.bc-bar--2 i { background: var(--chart-2); }
+.bc-bar--3 i { background: var(--chart-3); }
+.bc-bar--4 i { background: var(--chart-4); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.bc-bars__key { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); color: var(--ink-muted); }
+.bc-bars__key span { display: inline-flex; align-items: center; gap: var(--space-2); }
+.bc-bars__key i { display: block; width: 12px; height: 10px; border-radius: 1px; background: var(--chart-1); }
+.bc-bars__key .bc-bar--2 { background: var(--chart-2); }
+.bc-bars__key .bc-bar--3 { background: var(--chart-3); }
+.bc-bars__key .bc-bar--4 { background: var(--chart-4); box-shadow: inset 0 0 0 1px var(--line-strong); }
+
+.bc-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--space-5); }
+.bc-figure { display: grid; gap: var(--space-2); align-content: start; margin: 0; padding-top: var(--space-3); border-top: var(--hairline) solid var(--line); }
+.bc-figure--lead { border-top-color: var(--link); }
+.bc-figure__value { margin: 0; font: 500 56px/56px var(--font-serif); letter-spacing: -.02em; font-variant-numeric: tabular-nums lining-nums; color: var(--ink); }
+.bc-figure--lead .bc-figure__value { color: var(--link); }
+.bc-figure__unit { margin-left: .35em; font: 500 13px/1 var(--font-sans); letter-spacing: 0; color: var(--ink-muted); }
+.bc-figure__label { margin: 0; font: 400 15px/22px var(--font-sans); color: var(--ink-muted); }
+
+/* ---------- Content ---------- */
+
+.bc-eyebrow { margin: 0; font: 600 12px/16px var(--font-sans); letter-spacing: .16em; text-transform: uppercase; color: var(--link); }
+.bc-heading { display: grid; gap: var(--space-3); justify-items: start; }
+.bc-heading__title { margin: 0; font: 500 30px/36px var(--font-serif); letter-spacing: -.015em; text-wrap: balance; color: var(--ink); }
+.bc-heading__lede { margin: 0; max-width: var(--measure); font: 400 17px/26px var(--font-sans); color: var(--ink-muted); }
+
+.bc-card { display: grid; gap: var(--space-3); align-content: start; justify-items: start; padding: var(--space-5); border: var(--hairline) solid var(--line); border-radius: var(--radius-lg); background: var(--surface-raised); color: var(--ink); }
+.bc-card__title { margin: 0; font: 500 20px/26px var(--font-serif); letter-spacing: -.01em; }
+.bc-card__text { margin: 0; font: 400 15px/22px var(--font-sans); color: var(--ink-muted); }
+.bc-card__meta { margin: 0; font: 400 13px/18px var(--font-sans); color: var(--ink-muted); }
+/* A card with a picture: the still on top, the content in the body. */
+.bc-card--media { padding: 0; gap: 0; overflow: hidden; justify-items: stretch; }
+.bc-card__media { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; border-bottom: var(--hairline) solid var(--line); }
+.bc-card__body { display: grid; gap: var(--space-3); align-content: start; justify-items: start; padding: var(--space-5); }
+
+.bc-quote { display: flex; flex-direction: column; justify-content: space-between; gap: var(--space-6); margin: 0; padding: var(--space-5); border-radius: var(--radius-sm); background: var(--bordeaux); color: var(--on-bordeaux); }
+.bc-quote p { margin: 0; font: italic 400 24px/32px var(--font-serif); }
+.bc-quote footer { font: 600 12px/16px var(--font-sans); letter-spacing: .16em; text-transform: uppercase; }
+
+/* Prose: long text, such as rendered Markdown. The elements inside need no classes. */
+.bc-prose { display: grid; gap: var(--space-4); max-width: var(--measure); font: 400 17px/26px var(--font-sans); color: var(--ink); }
+.bc-prose > * { margin: 0; }
+.bc-prose h2 { margin-top: var(--space-5); font: 500 24px/30px var(--font-serif); letter-spacing: -.01em; text-wrap: balance; }
+.bc-prose h3 { margin-top: var(--space-3); font: 500 20px/26px var(--font-serif); letter-spacing: -.01em; text-wrap: balance; }
+.bc-prose > :first-child { margin-top: 0; }
+.bc-prose a { color: var(--link); text-decoration: underline; text-underline-offset: .2em; text-decoration-thickness: 1px; }
+.bc-prose a:hover { text-decoration-thickness: 2px; }
+.bc-prose a:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; border-radius: var(--radius-sm); }
+.bc-prose strong { font-weight: 600; }
+.bc-prose code { font-family: var(--font-mono); font-size: 14px; }
+.bc-prose ul, .bc-prose ol { display: grid; gap: var(--space-2); padding: 0; }
+.bc-prose ul { list-style: none; }
+.bc-prose ul > li { position: relative; padding-left: var(--space-5); }
+.bc-prose ul > li::before { content: ""; position: absolute; left: 0; top: .62em; width: 6px; height: 6px; background: var(--link); }
+.bc-prose ol { padding-left: var(--space-5); }
+.bc-prose ol > li::marker { color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+
+/* Media: a film or a still in a hairline frame, with its caption. */
+.bc-media { display: grid; gap: var(--space-3); align-content: start; margin: 0; }
+.bc-media__frame { position: relative; overflow: hidden; aspect-ratio: var(--ratio, 16 / 9); border: var(--hairline) solid var(--line); border-radius: var(--radius-lg); background: var(--surface-raised); }
+.bc-media--portrait { --ratio: 1; }
+.bc-media__frame img, .bc-media__frame video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.bc-media__caption { max-width: var(--measure); font: 400 13px/18px var(--font-sans); color: var(--ink-muted); }
+
+/* Steps: a short sequence whose order matters. */
+.bc-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(max(220px, calc((100% - 2 * var(--space-5)) / 3)), 1fr)); gap: var(--space-5); margin: 0; padding: 0; list-style: none; }
+.bc-step { display: grid; gap: var(--space-2); align-content: start; padding-top: var(--space-3); border-top: var(--hairline) solid var(--line); }
+.bc-step__n { margin: 0; font: 600 12px/16px var(--font-sans); letter-spacing: .16em; text-transform: uppercase; color: var(--link); }
+.bc-step__title { margin: 0; font: 500 20px/26px var(--font-serif); letter-spacing: -.01em; text-wrap: balance; color: var(--ink); }
+.bc-step__text { margin: 0; font: 400 15px/22px var(--font-sans); color: var(--ink-muted); }
+
+/* ---------- Navigation ---------- */
+
+.bc-siteheader { display: flex; align-items: center; justify-content: space-between; gap: var(--space-5); padding: var(--space-4) var(--gutter); border-bottom: var(--hairline) solid var(--line); background: var(--surface); }
+.bc-siteheader__nav { display: flex; gap: var(--space-5); font: 500 15px/20px var(--font-sans); }
+.bc-siteheader__nav a { padding-block: var(--space-1); color: var(--ink-muted); text-decoration: none; }
+.bc-siteheader__nav a:hover, .bc-siteheader__nav a[aria-current] { color: var(--ink); }
+.bc-siteheader__nav a[aria-current] { box-shadow: 0 2px 0 var(--link); }
+.bc-siteheader__nav a:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
+.bc-siteheader__end { display: flex; align-items: center; gap: var(--space-4); }
+
+/* The language switch: the current language is text, the other a link to the same page. */
+.bc-lang { display: inline-flex; align-items: center; gap: var(--space-2); font: 500 13px/18px var(--font-sans); color: var(--ink-muted); }
+.bc-lang a, .bc-lang [aria-current] { padding-block: var(--space-1); color: var(--ink-muted); text-decoration: none; }
+.bc-lang a:hover, .bc-lang [aria-current] { color: var(--ink); }
+.bc-lang [aria-current] { box-shadow: 0 2px 0 var(--link); }
+.bc-lang a:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
+
+/* The phone menu: an icon button that opens a sheet from the top. It uses the popover attribute, so it needs no script. */
+.bc-menu-btn { display: inline-flex; flex: none; align-items: center; justify-content: center; width: var(--control-sm); height: var(--control-sm); padding: 0; border: var(--hairline) solid var(--line-strong); border-radius: var(--radius-md); background: none; color: var(--ink); cursor: pointer; }
+.bc-menu-btn:hover { background: var(--surface-tint); }
+.bc-menu-btn:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
+.bc-menu-btn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
+.bc-menu { position: fixed; inset: 0 0 auto; width: 100%; max-width: none; max-height: 100dvh; margin: 0; padding: 0 0 var(--space-5); overflow-y: auto; border: 0; border-bottom: var(--hairline) solid var(--line); background: var(--surface-raised); color: var(--ink); box-shadow: var(--shadow-overlay); }
+.bc-menu__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--space-4) var(--gutter); border-bottom: var(--hairline) solid var(--line); }
+.bc-menu__list { display: grid; margin: 0; padding: var(--space-2) var(--gutter) 0; list-style: none; }
+.bc-menu__list a { display: block; padding-block: var(--space-3); border-bottom: var(--hairline) solid var(--line); font: 400 17px/26px var(--font-sans); color: var(--ink); text-decoration: none; }
+.bc-menu__list a[aria-current] { font-weight: 600; }
+.bc-menu__list a:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
+.bc-menu__foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--space-5) var(--gutter) 0; }
+
+/* The skip link: the first thing in the page, shown only when it has keyboard focus. */
+.bc-skiplink { position: absolute; left: var(--space-3); top: var(--space-3); z-index: 100; padding: var(--space-2) var(--space-4); border-radius: var(--radius-md); background: var(--surface-raised); color: var(--ink); font: 500 15px/20px var(--font-sans); box-shadow: var(--shadow-overlay); }
+.bc-skiplink:not(:focus) { width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.bc-skiplink:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
+
+/* The site footer: the full logo and what the firm does, the links, then the base line. */
+.bc-sitefooter { border-top: var(--hairline) solid var(--line); background: var(--surface); color: var(--ink); }
+.bc-sitefooter__in { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-6) var(--space-7); max-width: var(--container); margin: 0 auto; padding: var(--space-8) var(--gutter) var(--space-6); }
+.bc-sitefooter__brand { display: grid; flex: 1 1 280px; gap: var(--space-5); align-content: start; justify-items: start; }
+.bc-sitefooter__line { margin: 0; max-width: 34em; font: 400 15px/22px var(--font-sans); color: var(--ink-muted); }
+.bc-sitefooter__nav { display: grid; flex: 0 1 auto; gap: var(--space-2); align-content: start; font: 500 15px/20px var(--font-sans); }
+.bc-sitefooter__nav a { color: var(--ink-muted); text-decoration: none; }
+.bc-sitefooter__nav a:hover, .bc-sitefooter__nav a[aria-current] { color: var(--ink); }
+.bc-sitefooter__base { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-5); padding-top: var(--space-5); border-top: var(--hairline) solid var(--line); font: 400 13px/18px var(--font-sans); color: var(--ink-muted); }
+.bc-sitefooter__base > a { color: inherit; text-decoration: underline; text-underline-offset: .2em; text-decoration-thickness: 1px; }
+.bc-sitefooter__base .bc-lang { margin-left: auto; }
+.bc-sitefooter a:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
+
+.bc-appbar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--space-3) var(--space-5); border-bottom: var(--hairline) solid var(--line); background: var(--surface-raised); }
+.bc-appbar__context { font: 400 13px/18px var(--font-sans); color: var(--ink-muted); }
+
+.bc-tabs { display: flex; gap: var(--space-5); border-bottom: var(--hairline) solid var(--line); }
+.bc-tab { margin: 0 0 -1px; padding: var(--space-3) 0; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--ink-muted); font: 500 15px/20px var(--font-sans); letter-spacing: .01em; cursor: pointer; }
+.bc-tab:hover { color: var(--ink); }
+.bc-tab[aria-selected="true"] { border-bottom-color: var(--link); color: var(--ink); }
+.bc-tab:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
+
+/* ---------- Icons ----------
+   Lucide line icons, placed from the sprite (dist/icons.svg): <svg class="bc-icon" aria-hidden="true"><use href="#bc-icon-name"/></svg>.
+   Never filled; a 1.5 stroke at 24 px with round caps and joins; currentColor. 20 px in controls (the default),
+   16 px beside small text, 24 px on its own. The stroke is set here, not in the files, and scales with the icon. */
+.bc-icon { --icon-size: calc(var(--space-1) * 5); display: inline-block; flex: none; width: var(--icon-size); height: var(--icon-size); vertical-align: -.125em;
+  fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.bc-icon--sm, .bc-btn--sm .bc-icon { --icon-size: calc(var(--space-1) * 4); }
+.bc-icon--lg { --icon-size: calc(var(--space-1) * 6); }
+.bc-icon--muted { color: var(--ink-muted); }
+.bc-icon--link { color: var(--link); }
+:is(.bc-on-bordeaux, .bc-slide--cover, .bc-slide--section) :is(.bc-icon--muted, .bc-icon--link) { color: inherit; }
+/* An icon beside its label, outside a button. The pair sits on the baseline of the text around it. */
+.bc-iconlabel { display: inline-flex; align-items: baseline; gap: var(--space-1); }
+.bc-iconlabel > .bc-icon { align-self: center; }
+/* In a slide sizes are in cqw: beside slide text, beside a slide label, on its own. */
+.bc-slide .bc-icon { --icon-size: 2.5cqw; }
+.bc-slide .bc-icon--sm { --icon-size: 1.67cqw; }
+.bc-slide .bc-icon--lg { --icon-size: 3.33cqw; }
+.bc-slide .bc-iconlabel { gap: .6cqw; }
+
+/* ---------- Slides ----------
+   A 16:9 slide. Sizes are in cqw, so one slide looks the same at any width: 1cqw is 19.2px on a 1920px slide. */
+.bc-slide { container-type: inline-size; aspect-ratio: 16 / 9; display: flex; overflow: hidden; background: var(--surface); color: var(--ink); font-family: var(--font-sans); }
+.bc-slide__in { flex: 1; display: flex; flex-direction: column; justify-content: space-between; min-width: 0; padding: 5.5cqw 6cqw; }
+.bc-slide--cover, .bc-slide--section { background: var(--bordeaux); color: var(--on-bordeaux); }
+.bc-slide .bc-logo { --logo-h: 3.2cqw; align-self: flex-start; }
+.bc-slide .bc-logo--logo { --logo-h: 6.6cqw; }
+.bc-slide--cover .bc-logo, .bc-slide--section .bc-logo { --logo-word: var(--on-bordeaux); --logo-point: var(--rose); --logo-desc: var(--on-bordeaux); }
+.bc-slide__title { margin: 0; font: 500 7.9cqw/1.05 var(--font-serif); letter-spacing: -.02em; text-wrap: balance; }
+.bc-slide__headline { margin: 0; max-width: 21em; font: 500 4.375cqw/1.1 var(--font-serif); letter-spacing: -.02em; text-wrap: balance; }
+.bc-slide__body { margin: 0; font: 400 2.5cqw/1.33 var(--font-sans); }
+.bc-slide__eyebrow { margin: 0; font: 600 1.67cqw/1.25 var(--font-sans); letter-spacing: .16em; text-transform: uppercase; color: var(--link); }
+.bc-slide--cover .bc-slide__eyebrow, .bc-slide--section .bc-slide__eyebrow { color: var(--on-bordeaux); }
+.bc-slide__foot { display: flex; justify-content: space-between; gap: 2cqw; font: 600 1.46cqw/1.3 var(--font-sans); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-muted); }
+.bc-slide--cover .bc-slide__foot, .bc-slide--section .bc-slide__foot { padding-top: 1.8cqw; border-top: var(--hairline) solid var(--on-bordeaux); color: var(--on-bordeaux); }
+.bc-slide__stack { display: grid; gap: 1.6cqw; justify-items: start; }
+.bc-slide__figures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3cqw; }
+.bc-slide__figure { display: grid; gap: .9cqw; align-content: start; padding-top: 2.2cqw; border-top: var(--hairline) solid var(--line); }
+.bc-slide__figure:first-child { border-top-color: var(--link); }
+.bc-slide__figure b { font: 500 8.96cqw/.95 var(--font-serif); letter-spacing: -.02em; font-variant-numeric: tabular-nums lining-nums; }
+.bc-slide__figure:first-child b { color: var(--link); }
+.bc-slide__figure b small { margin-left: .35em; font: 500 1.9cqw/1 var(--font-sans); letter-spacing: 0; color: var(--ink-muted); }
+.bc-slide__figure span { font: 400 2.08cqw/1.3 var(--font-sans); color: var(--ink-muted); }
+.bc-slide__quote { margin: 0; max-width: 18em; font: italic 400 4.4cqw/1.2 var(--font-serif); text-wrap: balance; }
+.bc-slide .bc-points { gap: 1.4cqw; font: 400 2.5cqw/1.33 var(--font-sans); }
+.bc-slide .bc-points li { padding-left: 3cqw; }
+.bc-slide .bc-points li::before { top: .52em; width: .9cqw; height: .9cqw; }
+.bc-slide .bc-endmark { width: 1.3cqw; height: 1.3cqw; }
+.bc-slide .bc-bars { gap: 1.6cqw; font: 400 1.9cqw/1.3 var(--font-sans); }
+.bc-slide .bc-bars__row { grid-template-columns: minmax(0, 9em) minmax(0, 1fr); gap: 2cqw; }
+.bc-slide .bc-bars__group { gap: .4cqw; }
+.bc-slide .bc-bar { gap: 1cqw; }
+.bc-slide .bc-bar i { height: 1.5cqw; }
+.bc-slide .bc-bars__key { gap: 1cqw 2.4cqw; }
+.bc-slide .bc-bars__key i { width: 1.8cqw; height: 1.5cqw; }
+.bc-slide--cover .bc-endmark, .bc-slide--section .bc-endmark { background: var(--rose); }
+
+/* The slide layouts. A light content slide has three parts: the head hangs from the top margin, the main area
+   takes the rest, the footer sits on the bottom margin. The headline is therefore in the same place on every slide. */
+.bc-slide__head { display: grid; gap: 1.4cqw; justify-items: start; }
+.bc-slide__main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 2.2cqw; padding-block: 3cqw 2.6cqw; }
+.bc-slide__main--center { align-content: center; }
+.bc-slide__main--spread { align-content: space-between; }
+.bc-slide__main--fill { grid-template-rows: minmax(0, 1fr); align-content: stretch; }
+
+/* Text inside the main area: a serif title for a block, text at the caption size, and a small label in capitals. */
+.bc-slide__sub { margin: 0; font: 500 2.5cqw/1.17 var(--font-serif); letter-spacing: -.01em; text-wrap: balance; }
+.bc-slide__text { margin: 0; font: 400 2.08cqw/1.3 var(--font-sans); }
+.bc-slide__label { margin: 0; font: 600 1.46cqw/1.3 var(--font-sans); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-muted); }
+.bc-slide__muted { color: var(--ink-muted); }
+.bc-slide .bc-points--sm { gap: 1cqw; font: 400 2.08cqw/1.3 var(--font-sans); }
+.bc-slide .bc-points--sm li { padding-left: 2.3cqw; }
+.bc-slide .bc-points--sm li::before { top: .5em; width: .72cqw; height: .72cqw; }
+/* What is left out: hollow squares and muted text. */
+.bc-slide .bc-points--out li { color: var(--ink-muted); }
+.bc-slide .bc-points--out li::before { background: none; box-shadow: inset 0 0 0 .14cqw var(--line-strong); }
+
+/* Columns, blocks and panels */
+.bc-slide__cols { display: grid; grid-template-columns: repeat(var(--n, 2), minmax(0, 1fr)); gap: 3cqw; min-height: 0; }
+.bc-slide__col { display: flex; flex-direction: column; gap: 1.5cqw; min-width: 0; }
+.bc-slide__col--pad { padding-top: 2.2cqw; }
+.bc-slide__block { display: grid; gap: 1cqw; align-content: start; min-width: 0; padding-top: 1.8cqw; border-top: var(--hairline) solid var(--line-strong); }
+.bc-slide__block > p { margin: 0; }
+.bc-slide__panel, .bc-slide__box { display: flex; flex-direction: column; gap: 1.5cqw; min-width: 0; padding: 2.2cqw 2.4cqw; border-radius: .31cqw; }
+.bc-slide__panel { background: var(--surface-tint); }
+.bc-slide__box { background: var(--surface-raised); box-shadow: inset 0 0 0 var(--hairline) var(--line); }
+.bc-slide__panel--end > :last-child, .bc-slide__box--end > :last-child { margin-top: auto; }
+.bc-slide__panel--center { justify-content: center; }
+.bc-slide__cols--ruled > :nth-child(2) { padding-left: 3cqw; border-left: var(--hairline) solid var(--line); }
+.bc-slide__cols--arrow { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 1.6cqw; }
+/* An arrow drawn with hairlines, so it never depends on a font having the glyph. */
+.bc-slide__arrow { position: relative; flex: none; align-self: center; width: 2.6cqw; height: 1cqw; color: var(--ink-muted); }
+.bc-slide__arrow::before { content: ""; position: absolute; left: 0; right: .12cqw; top: calc(50% - .07cqw); border-top: .14cqw solid currentColor; }
+.bc-slide__arrow::after { content: ""; position: absolute; right: .12cqw; top: 50%; width: .62cqw; height: .62cqw; border-top: .14cqw solid currentColor; border-right: .14cqw solid currentColor;
+  transform: translateY(-50%) rotate(45deg); }
+.bc-slide__cols--picture, .bc-slide__cols--case, .bc-slide__cols--exercise { grid-template-columns: minmax(0, 13fr) minmax(0, 8fr); }
+.bc-slide__cols--matrix { grid-template-columns: minmax(0, 13fr) minmax(0, 7fr); }
+.bc-slide__cols--price { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 4cqw; align-items: start; }
+.bc-slide__cols--profile { grid-template-columns: 21cqw minmax(0, 1fr); }
+.bc-slide__cols--browser { grid-template-columns: minmax(0, 8fr) minmax(0, 13fr); }
+.bc-slide__cols--phone { grid-template-columns: minmax(0, 14fr) minmax(0, 7fr); }
+
+/* A number inside a panel: at the headline size, with its unit and one line under it. */
+.bc-slide__stat { display: grid; gap: .5cqw; }
+.bc-slide__stat b { font: 500 4.375cqw/1 var(--font-serif); letter-spacing: -.02em; font-variant-numeric: tabular-nums lining-nums; }
+.bc-slide__stat b small { margin-left: .3em; font: 400 1.67cqw/1 var(--font-sans); letter-spacing: 0; color: var(--ink-muted); }
+.bc-slide__stat span { font: 400 1.67cqw/1.25 var(--font-sans); color: var(--ink-muted); }
+.bc-slide__panel .bc-slide__stat b { color: var(--link); }
+.bc-slide__panel .bc-slide__stat + .bc-slide__stat { padding-top: 1.5cqw; border-top: var(--hairline) solid var(--line-strong); }
+
+/* Rows: a label and its sentence, between hairlines. */
+.bc-slide__rows { display: grid; align-content: start; margin: 0; }
+.bc-slide__row { display: grid; grid-template-columns: var(--label, 24cqw) minmax(0, 1fr); gap: 3cqw; align-items: baseline; padding: 1.5cqw 0; border-top: var(--hairline) solid var(--line); }
+.bc-slide__row:first-child { border-top-color: var(--line-strong); }
+.bc-slide__row > dd { margin: 0; }
+
+/* Tables: hairlines only, numbers to the right, the first column as the row's name. */
+.bc-slide__table { width: 100%; border-collapse: collapse; font: 400 2.08cqw/1.3 var(--font-sans); color: var(--ink); }
+.bc-slide__table th, .bc-slide__table td { padding: .8cqw 2.4cqw .8cqw 0; border-bottom: var(--hairline) solid var(--line); text-align: left; vertical-align: top; font-weight: 400; }
+.bc-slide__table thead th { padding-top: 0; padding-bottom: .9cqw; border-bottom-color: var(--line-strong); vertical-align: bottom;
+  font: 600 1.46cqw/1.3 var(--font-sans); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-muted); }
+.bc-slide__table tbody th { font-weight: 600; }
+.bc-slide__table tr > :last-child { padding-right: 0; }
+.bc-slide__table .bc-num { text-align: right; font-variant-numeric: tabular-nums lining-nums; white-space: nowrap; }
+.bc-slide__table .is-total > * { border-top: var(--hairline) solid var(--ink); border-bottom: 0; font-weight: 600; }
+.bc-slide__table small { display: block; margin-top: .25cqw; font: inherit; font-weight: 400; color: var(--ink-muted); }
+/* Rows that open with a square point, for actions; or with an empty box, for decisions still to take. */
+.bc-slide__table--points tbody th { position: relative; padding-left: 2.3cqw; font-weight: 400; }
+.bc-slide__table--points tbody th::before { content: ""; position: absolute; left: 0; top: calc(.8cqw + .5em); width: .72cqw; height: .72cqw; background: var(--link); }
+.bc-slide__table--boxes tbody th { padding-left: 2.8cqw; font-weight: 600; }
+.bc-slide__table--boxes tbody th::before { top: calc(.8cqw + .28em); width: 1.25cqw; height: 1.25cqw; background: none; box-shadow: inset 0 0 0 .16cqw var(--ink); }
+.bc-slide__table--risks td { white-space: nowrap; }
+.bc-slide__table--bare tr:first-child > * { border-top: var(--hairline) solid var(--line-strong); }
+
+/* Status inside a slide: the same four shapes as everywhere else. */
+.bc-slide .bc-status { gap: .7cqw; min-height: 0; padding: .3cqw .9cqw; border-radius: .31cqw; font: 500 1.67cqw/1.25 var(--font-sans); }
+.bc-slide .bc-status::before { width: .85cqw; height: .85cqw; box-shadow: inset 0 0 0 .18cqw var(--a-ink); }
+.bc-slide__states { display: grid; gap: .9cqw; margin: 0; padding: 0; list-style: none; font: 400 2.08cqw/1.3 var(--font-sans); }
+.bc-slide__states li { position: relative; padding-left: 2.3cqw; --a-ink: var(--info); }
+.bc-slide__states li::before { content: ""; position: absolute; left: 0; top: .42em; width: .95cqw; height: .95cqw; border-radius: 50%; box-shadow: inset 0 0 0 .2cqw var(--a-ink); }
+.bc-slide__states .is-done { --a-ink: var(--success); }
+.bc-slide__states .is-done::before { background: var(--a-ink); }
+.bc-slide__states .is-risk { --a-ink: var(--warning); }
+.bc-slide__states .is-risk::before { border-radius: 0; background: var(--a-ink); transform: rotate(45deg) scale(.85); }
+.bc-slide__states .is-blocked { --a-ink: var(--danger); }
+.bc-slide__states .is-blocked::before { border-radius: 0; background: var(--a-ink); }
+.bc-slide__states .is-planned { --a-ink: var(--line-strong); color: var(--ink-muted); }
+.bc-slide__states--key { display: flex; flex-wrap: wrap; gap: .6cqw 2.6cqw; font: 600 1.46cqw/1.3 var(--font-sans); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-muted); }
+.bc-slide__states--key li { padding-left: 1.7cqw; }
+.bc-slide__states--key li::before { top: .22em; width: .85cqw; height: .85cqw; }
+
+/* Agenda: numbered parts, the current one marked. */
+.bc-slide__agenda { display: grid; margin: 0; padding: 0; list-style: none; counter-reset: part; }
+.bc-slide__agenda li { counter-increment: part; display: grid; grid-template-columns: 5.2cqw minmax(0, 1fr) auto; gap: 0 1.6cqw; align-items: baseline; padding: .95cqw 0;
+  border-top: var(--hairline) solid var(--line); font: 400 2.5cqw/1.33 var(--font-sans); }
+.bc-slide__agenda li:first-child { border-top-color: var(--line-strong); }
+.bc-slide__agenda li::before { content: counter(part, decimal-leading-zero); font: 500 2.5cqw/1.33 var(--font-serif); font-variant-numeric: tabular-nums lining-nums; color: var(--ink-muted); }
+.bc-slide__agenda li > span:last-child:not(:first-child) { font: 400 2.08cqw/1.3 var(--font-sans); color: var(--ink-muted); }
+.bc-slide__agenda li[aria-current] { font-weight: 600; }
+.bc-slide__agenda li[aria-current]::before { color: var(--link); }
+
+/* Options: cards of the same shape, the recommended one on the tint under a bordeaux rule. */
+.bc-slide__option { position: relative; display: flex; flex-direction: column; gap: 1.2cqw; min-width: 0; padding: 2cqw 2.2cqw 1.8cqw; border-radius: .31cqw; background: var(--surface-raised); box-shadow: inset 0 0 0 var(--hairline) var(--line); }
+.bc-slide__option .bc-points--sm { gap: .7cqw; }
+.bc-slide__option.is-pick { border-top-left-radius: 0; background: var(--surface-tint); box-shadow: inset 0 .28cqw 0 var(--bordeaux); }
+.bc-slide__tab { position: absolute; left: 0; bottom: 100%; margin: 0; padding: .35cqw 1cqw; border-radius: .31cqw .31cqw 0 0; background: var(--bordeaux); color: var(--on-bordeaux);
+  font: 600 1.46cqw/1.3 var(--font-sans); letter-spacing: .14em; text-transform: uppercase; }
+.bc-slide__amount { margin-top: auto; padding-top: 1.3cqw; border-top: var(--hairline) solid var(--line); font-variant-numeric: lining-nums; }
+.bc-slide__option.is-pick .bc-slide__amount { border-top-color: var(--line-strong); }
+.bc-slide__amount small { margin-left: .5em; font: 400 1.67cqw/1 var(--font-sans); letter-spacing: 0; color: var(--ink-muted); }
+
+/* The two-by-two: numbered squares on two axes, named in the list beside it. */
+.bc-slide__matrix { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; gap: .9cqw 1cqw; min-height: 0; }
+.bc-slide__axis { grid-column: 2; display: flex; align-items: center; gap: .9cqw; font: 600 1.46cqw/1.3 var(--font-sans); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-muted); }
+.bc-slide__axis .bc-slide__arrow { width: 2.2cqw; }
+.bc-slide__axis--y .bc-slide__arrow { width: 1cqw; height: 2.2cqw; }
+.bc-slide__axis--y .bc-slide__arrow::before { left: calc(50% - .07cqw); right: auto; top: 0; bottom: .12cqw; border-top: 0; border-left: .14cqw solid currentColor; }
+.bc-slide__axis--y .bc-slide__arrow::after { right: auto; left: 50%; top: auto; bottom: .12cqw; transform: translateX(-50%) rotate(135deg); }
+.bc-slide__axis--y { grid-column: 1; grid-row: 1; writing-mode: vertical-rl; transform: rotate(180deg); }
+.bc-slide__plot { position: relative; grid-column: 2; grid-row: 1; min-height: 0; border-radius: .31cqw; box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
+  background: linear-gradient(var(--line), var(--line)) 50% 0 / var(--hairline) 100% no-repeat, linear-gradient(var(--line), var(--line)) 0 50% / 100% var(--hairline) no-repeat; }
+.bc-slide__plot b, .bc-slide__legend li::before { display: grid; place-items: center; width: 2.7cqw; height: 2.7cqw; background: var(--surface); box-shadow: inset 0 0 0 .14cqw var(--ink); color: var(--ink);
+  font: 600 1.46cqw/1 var(--font-sans); font-variant-numeric: lining-nums; }
+.bc-slide__plot b { position: absolute; left: var(--x); bottom: var(--y); margin: 0 0 -1.35cqw -1.35cqw; }
+.bc-slide__plot b.is-lead, .bc-slide__legend li.is-lead::before { background: var(--bordeaux); box-shadow: none; color: var(--on-bordeaux); }
+.bc-slide__legend { display: grid; gap: 1cqw; align-content: start; margin: 0; padding: 0; list-style: none; counter-reset: mark; font: 400 2.08cqw/1.3 var(--font-sans); }
+.bc-slide__legend li { counter-increment: mark; display: grid; grid-template-columns: 2.7cqw minmax(0, 1fr); gap: 1.2cqw; align-items: center; }
+.bc-slide__legend li::before { content: counter(mark); }
+.bc-slide__legend li.is-lead { font-weight: 600; }
+
+/* Phases: one strip cut into segments, each with its duration, its name and what it produces. */
+.bc-slide__phases { display: grid; grid-template-columns: repeat(var(--n, 4), minmax(0, 1fr)); gap: .5cqw; margin: 0; padding: 0; list-style: none; }
+.bc-slide__phase { display: grid; gap: 1cqw; align-content: start; min-width: 0; padding-right: 1.8cqw; }
+.bc-slide__phase::before { content: ""; height: 1cqw; margin: 0 -1.8cqw .9cqw 0; background: var(--tone, var(--chart-3)); }
+.bc-slide__phase:nth-child(n+4)::before { box-shadow: inset 0 0 0 var(--hairline) var(--line-strong); }
+
+/* Timeline: dated stops on one line. Hollow is to come, filled is done, bordeaux is now. */
+.bc-slide__timeline { position: relative; display: grid; grid-template-columns: repeat(var(--n, 4), minmax(0, 1fr)); gap: 2.4cqw; margin: 0; padding: 0; list-style: none; }
+.bc-slide__timeline::before { content: ""; position: absolute; left: 0; right: 0; top: 3.55cqw; border-top: var(--hairline) solid var(--line-strong); }
+.bc-slide__stop { position: relative; display: grid; gap: .9cqw; align-content: start; min-width: 0; padding-top: 5.7cqw; }
+.bc-slide__stop > .bc-slide__label { position: absolute; left: 0; top: 0; }
+.bc-slide__stop::before { content: ""; position: absolute; left: 0; top: 2.9cqw; width: 1.3cqw; height: 1.3cqw; background: var(--surface); box-shadow: inset 0 0 0 .18cqw var(--ink); }
+.bc-slide__stop.is-done::before { background: var(--ink); }
+.bc-slide__stop.is-now::before { background: var(--link); box-shadow: none; }
+.bc-slide__stop.is-now > .bc-slide__label { color: var(--link); }
+
+/* Plan: lines of work across weeks or months. The line in focus is bordeaux, finished work is pale, a diamond is a milestone. */
+.bc-slide__plan { position: relative; display: grid; padding-bottom: 2.6cqw; --label: 22cqw; }
+.bc-slide__plan-axis, .bc-slide__plan-row { display: grid; grid-template-columns: var(--label) minmax(0, 1fr); }
+.bc-slide__plan-axis > div { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); padding-bottom: .8cqw; border-bottom: var(--hairline) solid var(--line-strong);
+  font: 600 1.46cqw/1.3 var(--font-sans); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-muted); }
+.bc-slide__plan-axis span { padding-left: .6cqw; }
+.bc-slide__plan-row { border-bottom: var(--hairline) solid var(--line); }
+.bc-slide__plan-row > span { padding: 1.05cqw 2cqw 1.05cqw 0; font: 400 2.08cqw/1.3 var(--font-sans); }
+.bc-slide__plan-track { position: relative; background: repeating-linear-gradient(to right, var(--line) 0 var(--hairline), transparent var(--hairline) calc(100% / var(--n))); }
+.bc-slide__plan-track i { position: absolute; left: var(--from); width: calc(var(--to) - var(--from)); top: 50%; height: 1.5cqw; margin-top: -.75cqw; border-radius: 1px; background: var(--chart-3); }
+.bc-slide__plan-track i.is-lead { background: var(--chart-1); }
+.bc-slide__plan-track i.is-done { background: var(--chart-4); box-shadow: inset 0 0 0 var(--hairline) var(--line-strong); }
+.bc-slide__plan-track b { position: absolute; left: var(--at); top: 50%; width: 1.25cqw; height: 1.25cqw; margin: -.625cqw 0 0 -.625cqw; background: var(--ink); transform: rotate(45deg); }
+.bc-slide__plan-today { position: absolute; top: 2.7cqw; bottom: 2.6cqw; left: calc(var(--label) + (100% - var(--label)) * var(--at)); border-left: .14cqw solid var(--link); }
+.bc-slide__plan-today span { position: absolute; top: 100%; left: 0; padding-top: .5cqw; transform: translateX(-50%); white-space: nowrap;
+  font: 600 1.46cqw/1.3 var(--font-sans); letter-spacing: .14em; text-transform: uppercase; color: var(--link); }
+
+/* Numbered rows: a bordeaux square carries the number. The plain version sets it as a serif numeral. */
+.bc-slide__numbered { display: grid; align-content: start; margin: 0; padding: 0; list-style: none; counter-reset: row; }
+.bc-slide__numbered > li { counter-increment: row; display: grid; grid-template-columns: 3.4cqw minmax(0, 1fr); gap: .4cqw 2cqw; padding: 1.4cqw 0; border-top: var(--hairline) solid var(--line); }
+.bc-slide__numbered > li:first-child { border-top-color: var(--line-strong); }
+.bc-slide__numbered > li::before { content: counter(row); grid-row: span 2; display: grid; place-items: center; width: 3.4cqw; height: 3.4cqw; background: var(--bordeaux); color: var(--on-bordeaux);
+  font: 500 2.08cqw/1 var(--font-serif); font-variant-numeric: lining-nums; }
+.bc-slide__numbered > li > * { grid-column: 2; }
+.bc-slide__numbered--plain > li { grid-template-columns: 2.4cqw minmax(0, 1fr); padding: 1.05cqw 0; }
+.bc-slide__numbered--plain > li::before { grid-row: auto; place-items: start; width: auto; height: auto; background: none; color: var(--link); font: 500 2.08cqw/1.3 var(--font-serif); }
+
+/* Pictures: a frame for a file, or the grey slot that marks where one goes. */
+.bc-slide__frame { position: relative; overflow: hidden; min-height: 0; border-radius: .31cqw; background: var(--line); }
+.bc-slide__frame img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.bc-slide__frame[data-slot]::after { content: attr(data-slot); position: absolute; inset: 0; display: grid; place-items: center;
+  font: 600 1.46cqw/1.3 var(--font-sans); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-muted); }
+.bc-slide__device { display: grid; min-height: 0; }
+.bc-slide__device--browser { grid-template-rows: 2.4cqw minmax(0, 1fr); overflow: hidden; border-radius: .5cqw; background: var(--surface-raised); box-shadow: inset 0 0 0 var(--hairline) var(--line-strong); }
+.bc-slide__device--browser::before { content: ""; align-self: center; margin-left: 1.2cqw; width: .7cqw; height: .7cqw; border-radius: 50%; background: var(--line-strong);
+  box-shadow: 1.2cqw 0 0 var(--line-strong), 2.4cqw 0 0 var(--line-strong); }
+.bc-slide__device--browser .bc-slide__frame { margin: 0 var(--hairline) var(--hairline); border-radius: 0; }
+.bc-slide__device--phone { justify-self: center; width: 13.4cqw; padding: .7cqw; border-radius: 2.4cqw; background: var(--ink); }
+.bc-slide__device--phone .bc-slide__frame { border-radius: 1.8cqw; }
+
+/* The cover with a client: “Prepared for” and a white plate that holds the client's logo. */
+.bc-slide__top { display: flex; align-items: flex-start; justify-content: space-between; gap: 3cqw; }
+.bc-slide__client { display: grid; gap: .9cqw; justify-items: end; }
+.bc-slide__plate { display: grid; place-items: center; min-width: 13cqw; height: 6.6cqw; padding: 1.2cqw 1.8cqw; border-radius: .31cqw; background: var(--surface-raised); color: var(--ink);
+  font: 600 2.08cqw/1 var(--font-sans); }
+.bc-slide__plate img { display: block; max-width: 18cqw; max-height: 4.2cqw; }   /* the plate's height less its padding: a percentage does not resolve in a grid */
+
+/* A question to the room. Its question mark takes the brand colour, as the full stop does elsewhere. */
+.bc-slide__question { margin: 0; max-width: 11em; font: 500 7.9cqw/1.05 var(--font-serif); letter-spacing: -.02em; text-wrap: balance; }
+.bc-slide__question span { color: var(--link); }
+
+/* ---------- Phones ---------- */
+
+/* Below breakpoint-md (768px), headlines step down one level (03-typography.md): display takes the h1 size, h1 the h2 size. Text sizes stay. */
+@media (max-width: 767px) {
+  .display { font-size: 40px; line-height: 46px; letter-spacing: -0.02em; }
+  .h1 { font-size: 30px; line-height: 36px; letter-spacing: -0.015em; }
+}
+
+</style>
+<!-- borden:end -->
+<style>
+main{max-width:1080px;margin:0 auto;padding:var(--space-8) var(--space-5) var(--space-10)}
+section{margin-top:var(--space-9)}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:var(--space-6);align-items:start}
+.dia{width:100%;height:auto;display:block;margin-top:var(--space-5);font-family:var(--font-sans)}
+.dia.small{max-width:340px}
+.dia .box{fill:var(--surface-raised);stroke:var(--line-strong);stroke-width:1}
+.dia .lead{fill:var(--bordeaux);stroke:var(--bordeaux)}
+.dia .board{fill:var(--surface-raised);stroke:var(--line-strong)}
+.dia .hole{fill:none;stroke:var(--line-strong);stroke-width:1}
+.dia .ghost{fill:none;stroke:var(--ink-muted);stroke-width:1.2;stroke-dasharray:6 4}
+.dia .sock{fill:var(--surface);stroke:var(--ink);stroke-width:1.2}
+.dia .pinf,.dia .pin,.dia .dot{fill:var(--ink)}
+.dia .pinc{fill:none;stroke:var(--on-bordeaux);stroke-width:1.5}
+.dia .pinsq{fill:none;stroke:var(--on-bordeaux);stroke-width:1.5}
+.dia .mod{fill:none;stroke:var(--ink-muted);stroke-width:1.2;stroke-dasharray:3 3}
+.dia .mod.lead{fill:none;stroke:var(--bordeaux);stroke-width:2;stroke-dasharray:none}
+.dia .ant{fill:none;stroke:var(--ink-muted);stroke-width:1}
+.dia .edge{stroke:var(--ink-muted);stroke-width:1;stroke-dasharray:2 3}
+.dia .wire{fill:none;stroke:var(--ink);stroke-width:1.6;stroke-linejoin:round}
+.dia .w-pwr{stroke:var(--bordeaux);stroke-width:2.4}
+.dia .dash{stroke-dasharray:5 4}
+.dia .plate{stroke:var(--ink);stroke-width:2.5}
+.dia .trail{fill:none;stroke:var(--ink);stroke-width:4;stroke-linecap:round}
+.dia .trail.w-pwr{stroke:var(--bordeaux)}
+.dia .cap{fill:var(--surface);stroke:var(--ink);stroke-width:1.4}
+.dia text{fill:var(--ink)}
+.dia .t-h{font-size:17px;font-weight:600}
+.dia .t-h2{font-size:13px;font-weight:600}
+.dia .t-p{font-size:13px}
+.dia .t-s{font-size:12px;fill:var(--ink-muted)}
+.dia .t-g{font-size:10px;fill:var(--ink-muted)}
+.dia .on{fill:var(--on-bordeaux)}
+.dia text.on{fill:var(--on-bordeaux)}
+.dia .lead + text{}
+.scroll{overflow-x:auto}
+pre{overflow-x:auto;margin:var(--space-4) 0 0}
+.bc-alert{margin-top:var(--space-6)}
+.meta{margin-top:var(--space-3)}
+.dia .sqm{fill:none;stroke:var(--ink);stroke-width:1.4}
+.views{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:var(--space-6)}
+.stackv>div+div{margin-top:var(--space-7)}
+.dia .halo{paint-order:stroke;stroke:var(--surface-raised);stroke-width:4px;stroke-linejoin:round}
+.dia .t-pb{font-size:13px;font-weight:600}
+.dia .t-ps{font-size:11px;font-weight:600}
+.dia text.pwr{fill:var(--bordeaux)}
+.dia circle.pwr{fill:var(--bordeaux)}
+</style>
+</head>
+<body>
+<main>
+<div class="bc-heading">
+  <p class="bc-eyebrow">Smart Servo · Stage 1</p>
+  <h1 class="bc-heading__title h1 bc-point">Seven short wires on the right header connect the radio</h1>
+  <p class="bc-heading__lede">Your nanoESP32-C6 and the nRF24L01 are already soldered side by side. Every wire now goes from the board's right header, the side next to the radio, to the module's pins one free column away.</p>
+  <p class="caption meta">Updated 2026-12-26 from the photo of your board. Pins read from the board's printed labels. Not yet wired or powered.</p>
+</div>
+
+<div class="bc-alert bc-alert--warning" role="status">
+  <p class="bc-alert__title">3.3 V only, and mind the 5V pin</p>
+  <p class="bc-alert__text">VCC goes to the 3V3 pin (14th on the right header), never to 5V. The right header's first pin, on the same row as the module's GND and VCC, is 5V: keep solder from bridging along that row. 5 V destroys the module.</p>
+</div>
+
+<section>
+<div class="bc-heading">
+  <p class="bc-eyebrow">Schematic</p>
+  <h2 class="bc-heading__title h2">The ESP32-C6 routes SPI to any pin, so the nearest ones do</h2>
+</div>
+<div class="bc-prose">
+  <p>The pins come from the right header and avoid GPIO12 and GPIO13 (the native USB port), GPIO8 (the RGB LED) and the strapping pins 4, 5, 8, 9 and 15. The firmware starts SPI on these pins itself, so the board's default SPI pins (18 to 21, on the far header) stay free.</p>
+</div>
+<svg class="dia" viewBox="0 0 760 470" role="img" aria-label="Schematic: nanoESP32-C6 3V3 to nRF24L01 VCC, GND to GND, GPIO1 to CE, GPIO7 to CSN, GPIO10 to SCK, GPIO0 to MOSI, GPIO11 to MISO, IRQ not connected, optional 100 nF and 10 µF capacitors between VCC and GND at the module.">
+<rect class="box" x="20" y="30" width="210" height="420" rx="4"/>
+<text class="t-h" x="34" y="58">nanoESP32-C6</text><text class="t-s" x="34" y="78">MuseLab, right header</text>
+<rect class="box lead" x="560" y="30" width="180" height="420" rx="4"/>
+<text class="t-h on" x="574" y="58">nRF24L01</text><text class="t-s on" x="574" y="78">soldered on the board</text>
+<text class="t-p" x="220" y="125" text-anchor="end">right 14 · 3V3</text>
+<circle class="pin" cx="230" cy="120" r="3.5"/>
+<circle class="pin" cx="560" cy="120" r="3.5"/>
+<text class="t-p on" x="572" y="125">2 · VCC</text>
+<line class="wire" x1="234" y1="120" x2="556" y2="120"/>
+<text class="t-p" x="220" y="165" text-anchor="end">right 15 · GND</text>
+<circle class="pin" cx="230" cy="160" r="3.5"/>
+<circle class="pin" cx="560" cy="160" r="3.5"/>
+<text class="t-p on" x="572" y="165">1 · GND</text>
+<line class="wire" x1="234" y1="160" x2="556" y2="160"/>
+<text class="t-p" x="220" y="220" text-anchor="end">right 7 · GPIO1</text>
+<circle class="pin" cx="230" cy="215" r="3.5"/>
+<circle class="pin" cx="560" cy="215" r="3.5"/>
+<text class="t-p on" x="572" y="220">3 · CE</text>
+<line class="wire" x1="234" y1="215" x2="556" y2="215"/>
+<text class="t-s" x="300" y="209">CE</text>
+<text class="t-p" x="220" y="260" text-anchor="end">right 9 · GPIO7</text>
+<circle class="pin" cx="230" cy="255" r="3.5"/>
+<circle class="pin" cx="560" cy="255" r="3.5"/>
+<text class="t-p on" x="572" y="260">4 · CSN</text>
+<line class="wire" x1="234" y1="255" x2="556" y2="255"/>
+<text class="t-s" x="300" y="249">CSN</text>
+<text class="t-p" x="220" y="300" text-anchor="end">right 5 · GPIO10</text>
+<circle class="pin" cx="230" cy="295" r="3.5"/>
+<circle class="pin" cx="560" cy="295" r="3.5"/>
+<text class="t-p on" x="572" y="300">5 · SCK</text>
+<line class="wire" x1="234" y1="295" x2="556" y2="295"/>
+<text class="t-s" x="300" y="289">SCK</text>
+<text class="t-p" x="220" y="340" text-anchor="end">right 8 · GPIO0</text>
+<circle class="pin" cx="230" cy="335" r="3.5"/>
+<circle class="pin" cx="560" cy="335" r="3.5"/>
+<text class="t-p on" x="572" y="340">6 · MOSI</text>
+<line class="wire" x1="234" y1="335" x2="556" y2="335"/>
+<text class="t-s" x="300" y="329">MOSI</text>
+<text class="t-p" x="220" y="380" text-anchor="end">right 4 · GPIO11</text>
+<circle class="pin" cx="230" cy="375" r="3.5"/>
+<circle class="pin" cx="560" cy="375" r="3.5"/>
+<text class="t-p on" x="572" y="380">7 · MISO</text>
+<line class="wire" x1="234" y1="375" x2="556" y2="375"/>
+<text class="t-s" x="300" y="369">MISO</text>
+<circle class="pin" cx="560" cy="415" r="3.5"/>
+<text class="t-p on" x="572" y="420">8 · IRQ</text>
+<line class="wire" x1="530" y1="415" x2="556" y2="415"/><line class="wire" x1="523" y1="408" x2="537" y2="422"/><line class="wire" x1="523" y1="422" x2="537" y2="408"/>
+<text class="t-s" x="515" y="419" text-anchor="end">not connected</text>
+<circle class="dot" cx="420" cy="120" r="3.5"/><circle class="dot" cx="420" cy="160" r="3.5"/>
+<line class="wire" x1="420" y1="120" x2="420" y2="135"/><line class="wire" x1="420" y1="145" x2="420" y2="160"/>
+<line class="plate" x1="410" y1="135" x2="430" y2="135"/><line class="plate" x1="410" y1="145" x2="430" y2="145"/>
+<text class="t-s" x="434" y="144">100 nF</text>
+<circle class="dot" cx="490" cy="120" r="3.5"/><circle class="dot" cx="490" cy="160" r="3.5"/>
+<line class="wire" x1="490" y1="120" x2="490" y2="135"/><line class="wire" x1="490" y1="145" x2="490" y2="160"/>
+<line class="plate" x1="480" y1="135" x2="500" y2="135"/><line class="plate" x1="480" y1="145" x2="500" y2="145"/>
+<text class="t-s" x="504" y="144">10 µF</text>
+<text class="t-s" x="468" y="133">+</text>
+<text class="t-s" x="300" y="114">3.3 V</text><text class="t-s" x="300" y="176">GND</text><text class="t-s" x="400" y="190">optional</text>
+</svg>
+</section>
+
+<section>
+<div class="bc-heading">
+  <p class="bc-eyebrow">Wiring table</p>
+  <h2 class="bc-heading__title h2">Count header pins from the USB end</h2>
+</div>
+<div class="scroll">
+<table class="bc-table">
+<thead><tr><th scope="col" class="bc-num">nRF pin</th><th scope="col">Signal</th><th scope="col">nanoESP32-C6</th><th scope="col" class="bc-num">Right header pin</th><th scope="col">Module hole (column, row)</th><th scope="col">Wire colour</th></tr></thead>
+<tbody><tr><td class="bc-num">1</td><td>GND</td><td>GND</td><td class="bc-num">15 (last)</td><td>13, 4</td><td>black</td></tr>
+<tr><td class="bc-num">2</td><td>VCC</td><td>3V3</td><td class="bc-num">14</td><td>14, 4</td><td>red</td></tr>
+<tr><td class="bc-num">3</td><td>CE</td><td>GPIO1</td><td class="bc-num">7</td><td>13, 5</td><td>yellow</td></tr>
+<tr><td class="bc-num">4</td><td>CSN</td><td>GPIO7</td><td class="bc-num">9</td><td>14, 5</td><td>orange</td></tr>
+<tr><td class="bc-num">5</td><td>SCK</td><td>GPIO10</td><td class="bc-num">5</td><td>13, 6</td><td>blue</td></tr>
+<tr><td class="bc-num">6</td><td>MOSI</td><td>GPIO0</td><td class="bc-num">8</td><td>14, 6</td><td>green</td></tr>
+<tr><td class="bc-num">7</td><td>MISO</td><td>GPIO11</td><td class="bc-num">4</td><td>13, 7</td><td>white</td></tr>
+<tr><td class="bc-num">8</td><td>IRQ</td><td>not connected</td><td class="bc-num"></td><td>14, 7</td><td></td></tr></tbody>
+</table>
+</div>
+<div class="views" style="margin-top:var(--space-6)">
+  <div class="bc-prose">
+    <p>The module's pin 1, GND, is the one with the square outline printed around it, top left in your photo. With the antenna pointing right, the column nearest the ESP32 is GND, CE, SCK, MISO from the top, and the other column is VCC, CSN, MOSI, IRQ.</p>
+    <p>IRQ stays unconnected: neither the test sketch nor the Blum library uses it.</p>
+    <p>If you find capacitors later, solder them straight across the module's GND and VCC pins on the underside: they sit next to each other, 2.54 mm apart. The + leg of the electrolytic goes to VCC.</p>
+  </div>
+  <div><svg class="dia small" viewBox="0 0 300 200" role="img" aria-label="nRF24L01 pins seen from the top with the antenna to the right: left column from the top GND, CE, SCK, MISO; right column VCC, CSN, MOSI, IRQ. GND has the square outline.">
+<rect class="box lead" x="20" y="20" width="260" height="160" rx="4"/>
+<rect class="pinsq" x="40" y="41" width="18" height="18" rx="1"/>
+<circle class="pinc" cx="159" cy="50" r="9"/>
+<text class="t-p on" x="66" y="55">1 GND</text><text class="t-p on" x="176" y="55">2 VCC</text>
+<circle class="pinc" cx="49" cy="84" r="9"/>
+<circle class="pinc" cx="159" cy="84" r="9"/>
+<text class="t-p on" x="66" y="89">3 CE</text><text class="t-p on" x="176" y="89">4 CSN</text>
+<circle class="pinc" cx="49" cy="118" r="9"/>
+<circle class="pinc" cx="159" cy="118" r="9"/>
+<text class="t-p on" x="66" y="123">5 SCK</text><text class="t-p on" x="176" y="123">6 MOSI</text>
+<circle class="pinc" cx="49" cy="152" r="9"/>
+<circle class="pinc" cx="159" cy="152" r="9"/>
+<text class="t-p on" x="66" y="157">7 MISO</text><text class="t-p on" x="176" y="157">8 IRQ</text>
+</svg><p class="caption">nRF24L01 pins seen from the top, antenna to the right, as on your board.</p></div>
+</div>
+</section>
+
+<section>
+<div class="bc-heading">
+  <p class="bc-eyebrow">Board layout</p>
+  <h2 class="bc-heading__title h2">Solder from the underside, where left and right are swapped</h2>
+  <p class="bc-heading__lede">Both views zoom on columns 9 to 22 and rows 2 to 19 of your 22 × 27 hole board. The numbers are the columns and rows as counted from the top, with the USB ports up. Each pin in use is labelled with its partner: the header pin labelled “CE · 1” (GPIO1) goes to the module pin labelled CE, and so on. On the underside the wires can take any route, as long as they stay short and insulated.</p>
+</div>
+<div class="stackv">
+  <div><p class="label">Seen from the top (component side)</p><svg class="dia" viewBox="0 0 766 682" role="img" aria-label="Component side: right header of the nanoESP32-C6 in column 11, rows 4 to 18; nRF24L01 pins in columns 13 and 14, rows 4 to 7; seven wires as in the table.">
+<rect class="board" x="40.0" y="40.0" width="476.0" height="612"/>
+<circle class="hole" cx="57.0" cy="57.0" r="3.4"/>
+<circle class="hole" cx="57.0" cy="91.0" r="3.4"/>
+<circle class="hole" cx="57.0" cy="125.0" r="3.4"/>
+<circle class="hole" cx="57.0" cy="159.0" r="3.4"/>
+<circle class="hole" cx="57.0" cy="193.0" r="3.4"/>
+<circle class="hole" cx="57.0" cy="227.0" r="3.4"/>
+<circle class="hole" cx="57.0" cy="261.0" r="3.4"/>
+<circle class="hole" cx="57.0" cy="295.0" r="3.4"/>
+<circle class="hole" cx="57.0" cy="329.0" r="3.4"/>
+<circle class="hole" cx="57.0" cy="363.0" r="3.4"/>
+<circle class="hole" cx="57.0" cy="397.0" r="3.4"/>
+<circle class="hole" cx="57.0" cy="431.0" r="3.4"/>
+<circle class="hole" cx="57.0" cy="465.0" r="3.4"/>
+<circle class="hole" cx="57.0" cy="499.0" r="3.4"/>
+<circle class="hole" cx="57.0" cy="533.0" r="3.4"/>
+<circle class="hole" cx="57.0" cy="567.0" r="3.4"/>
+<circle class="hole" cx="57.0" cy="601.0" r="3.4"/>
+<circle class="hole" cx="57.0" cy="635.0" r="3.4"/>
+<text class="t-g" x="57.0" y="30" text-anchor="middle">9</text>
+<circle class="hole" cx="91.0" cy="57.0" r="3.4"/>
+<circle class="hole" cx="91.0" cy="91.0" r="3.4"/>
+<circle class="hole" cx="91.0" cy="125.0" r="3.4"/>
+<circle class="hole" cx="91.0" cy="159.0" r="3.4"/>
+<circle class="hole" cx="91.0" cy="193.0" r="3.4"/>
+<circle class="hole" cx="91.0" cy="227.0" r="3.4"/>
+<circle class="hole" cx="91.0" cy="261.0" r="3.4"/>
+<circle class="hole" cx="91.0" cy="295.0" r="3.4"/>
+<circle class="hole" cx="91.0" cy="329.0" r="3.4"/>
+<circle class="hole" cx="91.0" cy="363.0" r="3.4"/>
+<circle class="hole" cx="91.0" cy="397.0" r="3.4"/>
+<circle class="hole" cx="91.0" cy="431.0" r="3.4"/>
+<circle class="hole" cx="91.0" cy="465.0" r="3.4"/>
+<circle class="hole" cx="91.0" cy="499.0" r="3.4"/>
+<circle class="hole" cx="91.0" cy="533.0" r="3.4"/>
+<circle class="hole" cx="91.0" cy="567.0" r="3.4"/>
+<circle class="hole" cx="91.0" cy="601.0" r="3.4"/>
+<circle class="hole" cx="91.0" cy="635.0" r="3.4"/>
+<text class="t-g" x="91.0" y="30" text-anchor="middle">10</text>
+<circle class="hole" cx="125.0" cy="57.0" r="3.4"/>
+<circle class="hole" cx="125.0" cy="91.0" r="3.4"/>
+<circle class="hole" cx="125.0" cy="125.0" r="3.4"/>
+<circle class="hole" cx="125.0" cy="159.0" r="3.4"/>
+<circle class="hole" cx="125.0" cy="193.0" r="3.4"/>
+<circle class="hole" cx="125.0" cy="227.0" r="3.4"/>
+<circle class="hole" cx="125.0" cy="261.0" r="3.4"/>
+<circle class="hole" cx="125.0" cy="295.0" r="3.4"/>
+<circle class="hole" cx="125.0" cy="329.0" r="3.4"/>
+<circle class="hole" cx="125.0" cy="363.0" r="3.4"/>
+<circle class="hole" cx="125.0" cy="397.0" r="3.4"/>
+<circle class="hole" cx="125.0" cy="431.0" r="3.4"/>
+<circle class="hole" cx="125.0" cy="465.0" r="3.4"/>
+<circle class="hole" cx="125.0" cy="499.0" r="3.4"/>
+<circle class="hole" cx="125.0" cy="533.0" r="3.4"/>
+<circle class="hole" cx="125.0" cy="567.0" r="3.4"/>
+<circle class="hole" cx="125.0" cy="601.0" r="3.4"/>
+<circle class="hole" cx="125.0" cy="635.0" r="3.4"/>
+<text class="t-g" x="125.0" y="30" text-anchor="middle">11</text>
+<circle class="hole" cx="159.0" cy="57.0" r="3.4"/>
+<circle class="hole" cx="159.0" cy="91.0" r="3.4"/>
+<circle class="hole" cx="159.0" cy="125.0" r="3.4"/>
+<circle class="hole" cx="159.0" cy="159.0" r="3.4"/>
+<circle class="hole" cx="159.0" cy="193.0" r="3.4"/>
+<circle class="hole" cx="159.0" cy="227.0" r="3.4"/>
+<circle class="hole" cx="159.0" cy="261.0" r="3.4"/>
+<circle class="hole" cx="159.0" cy="295.0" r="3.4"/>
+<circle class="hole" cx="159.0" cy="329.0" r="3.4"/>
+<circle class="hole" cx="159.0" cy="363.0" r="3.4"/>
+<circle class="hole" cx="159.0" cy="397.0" r="3.4"/>
+<circle class="hole" cx="159.0" cy="431.0" r="3.4"/>
+<circle class="hole" cx="159.0" cy="465.0" r="3.4"/>
+<circle class="hole" cx="159.0" cy="499.0" r="3.4"/>
+<circle class="hole" cx="159.0" cy="533.0" r="3.4"/>
+<circle class="hole" cx="159.0" cy="567.0" r="3.4"/>
+<circle class="hole" cx="159.0" cy="601.0" r="3.4"/>
+<circle class="hole" cx="159.0" cy="635.0" r="3.4"/>
+<text class="t-g" x="159.0" y="30" text-anchor="middle">12</text>
+<circle class="hole" cx="193.0" cy="57.0" r="3.4"/>
+<circle class="hole" cx="193.0" cy="91.0" r="3.4"/>
+<circle class="hole" cx="193.0" cy="125.0" r="3.4"/>
+<circle class="hole" cx="193.0" cy="159.0" r="3.4"/>
+<circle class="hole" cx="193.0" cy="193.0" r="3.4"/>
+<circle class="hole" cx="193.0" cy="227.0" r="3.4"/>
+<circle class="hole" cx="193.0" cy="261.0" r="3.4"/>
+<circle class="hole" cx="193.0" cy="295.0" r="3.4"/>
+<circle class="hole" cx="193.0" cy="329.0" r="3.4"/>
+<circle class="hole" cx="193.0" cy="363.0" r="3.4"/>
+<circle class="hole" cx="193.0" cy="397.0" r="3.4"/>
+<circle class="hole" cx="193.0" cy="431.0" r="3.4"/>
+<circle class="hole" cx="193.0" cy="465.0" r="3.4"/>
+<circle class="hole" cx="193.0" cy="499.0" r="3.4"/>
+<circle class="hole" cx="193.0" cy="533.0" r="3.4"/>
+<circle class="hole" cx="193.0" cy="567.0" r="3.4"/>
+<circle class="hole" cx="193.0" cy="601.0" r="3.4"/>
+<circle class="hole" cx="193.0" cy="635.0" r="3.4"/>
+<text class="t-g" x="193.0" y="30" text-anchor="middle">13</text>
+<circle class="hole" cx="227.0" cy="57.0" r="3.4"/>
+<circle class="hole" cx="227.0" cy="91.0" r="3.4"/>
+<circle class="hole" cx="227.0" cy="125.0" r="3.4"/>
+<circle class="hole" cx="227.0" cy="159.0" r="3.4"/>
+<circle class="hole" cx="227.0" cy="193.0" r="3.4"/>
+<circle class="hole" cx="227.0" cy="227.0" r="3.4"/>
+<circle class="hole" cx="227.0" cy="261.0" r="3.4"/>
+<circle class="hole" cx="227.0" cy="295.0" r="3.4"/>
+<circle class="hole" cx="227.0" cy="329.0" r="3.4"/>
+<circle class="hole" cx="227.0" cy="363.0" r="3.4"/>
+<circle class="hole" cx="227.0" cy="397.0" r="3.4"/>
+<circle class="hole" cx="227.0" cy="431.0" r="3.4"/>
+<circle class="hole" cx="227.0" cy="465.0" r="3.4"/>
+<circle class="hole" cx="227.0" cy="499.0" r="3.4"/>
+<circle class="hole" cx="227.0" cy="533.0" r="3.4"/>
+<circle class="hole" cx="227.0" cy="567.0" r="3.4"/>
+<circle class="hole" cx="227.0" cy="601.0" r="3.4"/>
+<circle class="hole" cx="227.0" cy="635.0" r="3.4"/>
+<text class="t-g" x="227.0" y="30" text-anchor="middle">14</text>
+<circle class="hole" cx="261.0" cy="57.0" r="3.4"/>
+<circle class="hole" cx="261.0" cy="91.0" r="3.4"/>
+<circle class="hole" cx="261.0" cy="125.0" r="3.4"/>
+<circle class="hole" cx="261.0" cy="159.0" r="3.4"/>
+<circle class="hole" cx="261.0" cy="193.0" r="3.4"/>
+<circle class="hole" cx="261.0" cy="227.0" r="3.4"/>
+<circle class="hole" cx="261.0" cy="261.0" r="3.4"/>
+<circle class="hole" cx="261.0" cy="295.0" r="3.4"/>
+<circle class="hole" cx="261.0" cy="329.0" r="3.4"/>
+<circle class="hole" cx="261.0" cy="363.0" r="3.4"/>
+<circle class="hole" cx="261.0" cy="397.0" r="3.4"/>
+<circle class="hole" cx="261.0" cy="431.0" r="3.4"/>
+<circle class="hole" cx="261.0" cy="465.0" r="3.4"/>
+<circle class="hole" cx="261.0" cy="499.0" r="3.4"/>
+<circle class="hole" cx="261.0" cy="533.0" r="3.4"/>
+<circle class="hole" cx="261.0" cy="567.0" r="3.4"/>
+<circle class="hole" cx="261.0" cy="601.0" r="3.4"/>
+<circle class="hole" cx="261.0" cy="635.0" r="3.4"/>
+<text class="t-g" x="261.0" y="30" text-anchor="middle">15</text>
+<circle class="hole" cx="295.0" cy="57.0" r="3.4"/>
+<circle class="hole" cx="295.0" cy="91.0" r="3.4"/>
+<circle class="hole" cx="295.0" cy="125.0" r="3.4"/>
+<circle class="hole" cx="295.0" cy="159.0" r="3.4"/>
+<circle class="hole" cx="295.0" cy="193.0" r="3.4"/>
+<circle class="hole" cx="295.0" cy="227.0" r="3.4"/>
+<circle class="hole" cx="295.0" cy="261.0" r="3.4"/>
+<circle class="hole" cx="295.0" cy="295.0" r="3.4"/>
+<circle class="hole" cx="295.0" cy="329.0" r="3.4"/>
+<circle class="hole" cx="295.0" cy="363.0" r="3.4"/>
+<circle class="hole" cx="295.0" cy="397.0" r="3.4"/>
+<circle class="hole" cx="295.0" cy="431.0" r="3.4"/>
+<circle class="hole" cx="295.0" cy="465.0" r="3.4"/>
+<circle class="hole" cx="295.0" cy="499.0" r="3.4"/>
+<circle class="hole" cx="295.0" cy="533.0" r="3.4"/>
+<circle class="hole" cx="295.0" cy="567.0" r="3.4"/>
+<circle class="hole" cx="295.0" cy="601.0" r="3.4"/>
+<circle class="hole" cx="295.0" cy="635.0" r="3.4"/>
+<text class="t-g" x="295.0" y="30" text-anchor="middle">16</text>
+<circle class="hole" cx="329.0" cy="57.0" r="3.4"/>
+<circle class="hole" cx="329.0" cy="91.0" r="3.4"/>
+<circle class="hole" cx="329.0" cy="125.0" r="3.4"/>
+<circle class="hole" cx="329.0" cy="159.0" r="3.4"/>
+<circle class="hole" cx="329.0" cy="193.0" r="3.4"/>
+<circle class="hole" cx="329.0" cy="227.0" r="3.4"/>
+<circle class="hole" cx="329.0" cy="261.0" r="3.4"/>
+<circle class="hole" cx="329.0" cy="295.0" r="3.4"/>
+<circle class="hole" cx="329.0" cy="329.0" r="3.4"/>
+<circle class="hole" cx="329.0" cy="363.0" r="3.4"/>
+<circle class="hole" cx="329.0" cy="397.0" r="3.4"/>
+<circle class="hole" cx="329.0" cy="431.0" r="3.4"/>
+<circle class="hole" cx="329.0" cy="465.0" r="3.4"/>
+<circle class="hole" cx="329.0" cy="499.0" r="3.4"/>
+<circle class="hole" cx="329.0" cy="533.0" r="3.4"/>
+<circle class="hole" cx="329.0" cy="567.0" r="3.4"/>
+<circle class="hole" cx="329.0" cy="601.0" r="3.4"/>
+<circle class="hole" cx="329.0" cy="635.0" r="3.4"/>
+<text class="t-g" x="329.0" y="30" text-anchor="middle">17</text>
+<circle class="hole" cx="363.0" cy="57.0" r="3.4"/>
+<circle class="hole" cx="363.0" cy="91.0" r="3.4"/>
+<circle class="hole" cx="363.0" cy="125.0" r="3.4"/>
+<circle class="hole" cx="363.0" cy="159.0" r="3.4"/>
+<circle class="hole" cx="363.0" cy="193.0" r="3.4"/>
+<circle class="hole" cx="363.0" cy="227.0" r="3.4"/>
+<circle class="hole" cx="363.0" cy="261.0" r="3.4"/>
+<circle class="hole" cx="363.0" cy="295.0" r="3.4"/>
+<circle class="hole" cx="363.0" cy="329.0" r="3.4"/>
+<circle class="hole" cx="363.0" cy="363.0" r="3.4"/>
+<circle class="hole" cx="363.0" cy="397.0" r="3.4"/>
+<circle class="hole" cx="363.0" cy="431.0" r="3.4"/>
+<circle class="hole" cx="363.0" cy="465.0" r="3.4"/>
+<circle class="hole" cx="363.0" cy="499.0" r="3.4"/>
+<circle class="hole" cx="363.0" cy="533.0" r="3.4"/>
+<circle class="hole" cx="363.0" cy="567.0" r="3.4"/>
+<circle class="hole" cx="363.0" cy="601.0" r="3.4"/>
+<circle class="hole" cx="363.0" cy="635.0" r="3.4"/>
+<text class="t-g" x="363.0" y="30" text-anchor="middle">18</text>
+<circle class="hole" cx="397.0" cy="57.0" r="3.4"/>
+<circle class="hole" cx="397.0" cy="91.0" r="3.4"/>
+<circle class="hole" cx="397.0" cy="125.0" r="3.4"/>
+<circle class="hole" cx="397.0" cy="159.0" r="3.4"/>
+<circle class="hole" cx="397.0" cy="193.0" r="3.4"/>
+<circle class="hole" cx="397.0" cy="227.0" r="3.4"/>
+<circle class="hole" cx="397.0" cy="261.0" r="3.4"/>
+<circle class="hole" cx="397.0" cy="295.0" r="3.4"/>
+<circle class="hole" cx="397.0" cy="329.0" r="3.4"/>
+<circle class="hole" cx="397.0" cy="363.0" r="3.4"/>
+<circle class="hole" cx="397.0" cy="397.0" r="3.4"/>
+<circle class="hole" cx="397.0" cy="431.0" r="3.4"/>
+<circle class="hole" cx="397.0" cy="465.0" r="3.4"/>
+<circle class="hole" cx="397.0" cy="499.0" r="3.4"/>
+<circle class="hole" cx="397.0" cy="533.0" r="3.4"/>
+<circle class="hole" cx="397.0" cy="567.0" r="3.4"/>
+<circle class="hole" cx="397.0" cy="601.0" r="3.4"/>
+<circle class="hole" cx="397.0" cy="635.0" r="3.4"/>
+<text class="t-g" x="397.0" y="30" text-anchor="middle">19</text>
+<circle class="hole" cx="431.0" cy="57.0" r="3.4"/>
+<circle class="hole" cx="431.0" cy="91.0" r="3.4"/>
+<circle class="hole" cx="431.0" cy="125.0" r="3.4"/>
+<circle class="hole" cx="431.0" cy="159.0" r="3.4"/>
+<circle class="hole" cx="431.0" cy="193.0" r="3.4"/>
+<circle class="hole" cx="431.0" cy="227.0" r="3.4"/>
+<circle class="hole" cx="431.0" cy="261.0" r="3.4"/>
+<circle class="hole" cx="431.0" cy="295.0" r="3.4"/>
+<circle class="hole" cx="431.0" cy="329.0" r="3.4"/>
+<circle class="hole" cx="431.0" cy="363.0" r="3.4"/>
+<circle class="hole" cx="431.0" cy="397.0" r="3.4"/>
+<circle class="hole" cx="431.0" cy="431.0" r="3.4"/>
+<circle class="hole" cx="431.0" cy="465.0" r="3.4"/>
+<circle class="hole" cx="431.0" cy="499.0" r="3.4"/>
+<circle class="hole" cx="431.0" cy="533.0" r="3.4"/>
+<circle class="hole" cx="431.0" cy="567.0" r="3.4"/>
+<circle class="hole" cx="431.0" cy="601.0" r="3.4"/>
+<circle class="hole" cx="431.0" cy="635.0" r="3.4"/>
+<text class="t-g" x="431.0" y="30" text-anchor="middle">20</text>
+<circle class="hole" cx="465.0" cy="57.0" r="3.4"/>
+<circle class="hole" cx="465.0" cy="91.0" r="3.4"/>
+<circle class="hole" cx="465.0" cy="125.0" r="3.4"/>
+<circle class="hole" cx="465.0" cy="159.0" r="3.4"/>
+<circle class="hole" cx="465.0" cy="193.0" r="3.4"/>
+<circle class="hole" cx="465.0" cy="227.0" r="3.4"/>
+<circle class="hole" cx="465.0" cy="261.0" r="3.4"/>
+<circle class="hole" cx="465.0" cy="295.0" r="3.4"/>
+<circle class="hole" cx="465.0" cy="329.0" r="3.4"/>
+<circle class="hole" cx="465.0" cy="363.0" r="3.4"/>
+<circle class="hole" cx="465.0" cy="397.0" r="3.4"/>
+<circle class="hole" cx="465.0" cy="431.0" r="3.4"/>
+<circle class="hole" cx="465.0" cy="465.0" r="3.4"/>
+<circle class="hole" cx="465.0" cy="499.0" r="3.4"/>
+<circle class="hole" cx="465.0" cy="533.0" r="3.4"/>
+<circle class="hole" cx="465.0" cy="567.0" r="3.4"/>
+<circle class="hole" cx="465.0" cy="601.0" r="3.4"/>
+<circle class="hole" cx="465.0" cy="635.0" r="3.4"/>
+<text class="t-g" x="465.0" y="30" text-anchor="middle">21</text>
+<circle class="hole" cx="499.0" cy="57.0" r="3.4"/>
+<circle class="hole" cx="499.0" cy="91.0" r="3.4"/>
+<circle class="hole" cx="499.0" cy="125.0" r="3.4"/>
+<circle class="hole" cx="499.0" cy="159.0" r="3.4"/>
+<circle class="hole" cx="499.0" cy="193.0" r="3.4"/>
+<circle class="hole" cx="499.0" cy="227.0" r="3.4"/>
+<circle class="hole" cx="499.0" cy="261.0" r="3.4"/>
+<circle class="hole" cx="499.0" cy="295.0" r="3.4"/>
+<circle class="hole" cx="499.0" cy="329.0" r="3.4"/>
+<circle class="hole" cx="499.0" cy="363.0" r="3.4"/>
+<circle class="hole" cx="499.0" cy="397.0" r="3.4"/>
+<circle class="hole" cx="499.0" cy="431.0" r="3.4"/>
+<circle class="hole" cx="499.0" cy="465.0" r="3.4"/>
+<circle class="hole" cx="499.0" cy="499.0" r="3.4"/>
+<circle class="hole" cx="499.0" cy="533.0" r="3.4"/>
+<circle class="hole" cx="499.0" cy="567.0" r="3.4"/>
+<circle class="hole" cx="499.0" cy="601.0" r="3.4"/>
+<circle class="hole" cx="499.0" cy="635.0" r="3.4"/>
+<text class="t-g" x="499.0" y="30" text-anchor="middle">22</text>
+<text class="t-g" x="34.0" y="61.0" text-anchor="end">2</text>
+<text class="t-g" x="34.0" y="95.0" text-anchor="end">3</text>
+<text class="t-g" x="34.0" y="129.0" text-anchor="end">4</text>
+<text class="t-g" x="34.0" y="163.0" text-anchor="end">5</text>
+<text class="t-g" x="34.0" y="197.0" text-anchor="end">6</text>
+<text class="t-g" x="34.0" y="231.0" text-anchor="end">7</text>
+<text class="t-g" x="34.0" y="265.0" text-anchor="end">8</text>
+<text class="t-g" x="34.0" y="299.0" text-anchor="end">9</text>
+<text class="t-g" x="34.0" y="333.0" text-anchor="end">10</text>
+<text class="t-g" x="34.0" y="367.0" text-anchor="end">11</text>
+<text class="t-g" x="34.0" y="401.0" text-anchor="end">12</text>
+<text class="t-g" x="34.0" y="435.0" text-anchor="end">13</text>
+<text class="t-g" x="34.0" y="469.0" text-anchor="end">14</text>
+<text class="t-g" x="34.0" y="503.0" text-anchor="end">15</text>
+<text class="t-g" x="34.0" y="537.0" text-anchor="end">16</text>
+<text class="t-g" x="34.0" y="571.0" text-anchor="end">17</text>
+<text class="t-g" x="34.0" y="605.0" text-anchor="end">18</text>
+<text class="t-g" x="34.0" y="639.0" text-anchor="end">19</text>
+<line class="edge" x1="516.0" y1="20" x2="516.0" y2="672"/>
+<text class="t-s" x="522.0" y="668" text-anchor="start">board edge</text>
+<rect class="sock" x="115.0" y="115.0" width="20" height="496.0" rx="2"/>
+<circle class="pinf" cx="125.0" cy="125.0" r="4"/>
+<text class="halo t-s" x="109.0" y="130.0" text-anchor="end">5V</text>
+<circle class="pinf" cx="125.0" cy="159.0" r="4"/>
+<text class="halo t-s" x="109.0" y="164.0" text-anchor="end">13</text>
+<circle class="pinf" cx="125.0" cy="193.0" r="4"/>
+<text class="halo t-s" x="109.0" y="198.0" text-anchor="end">12</text>
+<circle class="pinf" cx="125.0" cy="227.0" r="5"/>
+<text class="halo t-pb" x="109.0" y="232.0" text-anchor="end">MISO · 11</text>
+<circle class="pinf" cx="125.0" cy="261.0" r="5"/>
+<text class="halo t-pb" x="109.0" y="266.0" text-anchor="end">SCK · 10</text>
+<circle class="pinf" cx="125.0" cy="295.0" r="4"/>
+<text class="halo t-s" x="109.0" y="300.0" text-anchor="end">8</text>
+<circle class="pinf" cx="125.0" cy="329.0" r="5"/>
+<text class="halo t-pb" x="109.0" y="334.0" text-anchor="end">CE · 1</text>
+<circle class="pinf" cx="125.0" cy="363.0" r="5"/>
+<text class="halo t-pb" x="109.0" y="368.0" text-anchor="end">MOSI · 0</text>
+<circle class="pinf" cx="125.0" cy="397.0" r="5"/>
+<text class="halo t-pb" x="109.0" y="402.0" text-anchor="end">CSN · 7</text>
+<circle class="pinf" cx="125.0" cy="431.0" r="4"/>
+<text class="halo t-s" x="109.0" y="436.0" text-anchor="end">6</text>
+<circle class="pinf" cx="125.0" cy="465.0" r="4"/>
+<text class="halo t-s" x="109.0" y="470.0" text-anchor="end">5</text>
+<circle class="pinf" cx="125.0" cy="499.0" r="4"/>
+<text class="halo t-s" x="109.0" y="504.0" text-anchor="end">4</text>
+<circle class="pinf" cx="125.0" cy="533.0" r="4"/>
+<text class="halo t-s" x="109.0" y="538.0" text-anchor="end">RST</text>
+<circle class="pinf pwr" cx="125.0" cy="567.0" r="5"/>
+<text class="halo t-pb pwr" x="109.0" y="572.0" text-anchor="end">VCC · 3V3</text>
+<circle class="pinf" cx="125.0" cy="601.0" r="5"/>
+<text class="halo t-pb" x="109.0" y="606.0" text-anchor="end">GND · GND</text>
+<text class="t-s halo" x="125.0" y="639.0" text-anchor="middle">right header</text>
+<rect class="mod lead" x="177.7" y="75.60629921259843" width="388.18897637795277" height="200.78740157480314" rx="2"/>
+<rect class="ant" x="437.7866141732284" y="85.60629921259843" width="120.10236220472441" height="180.78740157480314" rx="2"/>
+<text class="t-s" x="497.83779527559057" y="180.0" text-anchor="middle">antenna</text>
+<text class="t-h2 halo" x="371.7944881889764" y="294.3937007874016" text-anchor="middle">nRF24L01</text>
+<rect class="sqm" x="185.0" y="117.0" width="16" height="16"/>
+<circle class="pinf" cx="193.0" cy="125.0" r="5"/>
+<text class="halo t-ps" x="193.0" y="116.0" text-anchor="middle">GND</text>
+<circle class="pinf pwr" cx="227.0" cy="125.0" r="5"/>
+<text class="halo t-ps pwr" x="227.0" y="116.0" text-anchor="middle">VCC</text>
+<circle class="pinf" cx="193.0" cy="159.0" r="5"/>
+<text class="halo t-ps" x="193.0" y="150.0" text-anchor="middle">CE</text>
+<circle class="pinf" cx="227.0" cy="159.0" r="5"/>
+<text class="halo t-ps" x="227.0" y="150.0" text-anchor="middle">CSN</text>
+<circle class="pinf" cx="193.0" cy="193.0" r="5"/>
+<text class="halo t-ps" x="193.0" y="184.0" text-anchor="middle">SCK</text>
+<circle class="pinf" cx="227.0" cy="193.0" r="5"/>
+<text class="halo t-ps" x="227.0" y="184.0" text-anchor="middle">MOSI</text>
+<circle class="pinf" cx="193.0" cy="227.0" r="5"/>
+<text class="halo t-ps" x="193.0" y="218.0" text-anchor="middle">MISO</text>
+<circle class="pinf" cx="227.0" cy="227.0" r="5"/>
+<text class="halo t-ps" x="227.0" y="218.0" text-anchor="middle">IRQ</text>
+</svg></div>
+  <div><p class="label">Seen from below (soldering side), mirrored</p><svg class="dia" viewBox="0 0 766 682" role="img" aria-label="Underside, mirrored: right header of the nanoESP32-C6 in column 11, rows 4 to 18; nRF24L01 pins in columns 13 and 14, rows 4 to 7; seven wires as in the table.">
+<rect class="board" x="270.0" y="40.0" width="476.0" height="612"/>
+<circle class="hole" cx="729.0" cy="57.0" r="3.4"/>
+<circle class="hole" cx="729.0" cy="91.0" r="3.4"/>
+<circle class="hole" cx="729.0" cy="125.0" r="3.4"/>
+<circle class="hole" cx="729.0" cy="159.0" r="3.4"/>
+<circle class="hole" cx="729.0" cy="193.0" r="3.4"/>
+<circle class="hole" cx="729.0" cy="227.0" r="3.4"/>
+<circle class="hole" cx="729.0" cy="261.0" r="3.4"/>
+<circle class="hole" cx="729.0" cy="295.0" r="3.4"/>
+<circle class="hole" cx="729.0" cy="329.0" r="3.4"/>
+<circle class="hole" cx="729.0" cy="363.0" r="3.4"/>
+<circle class="hole" cx="729.0" cy="397.0" r="3.4"/>
+<circle class="hole" cx="729.0" cy="431.0" r="3.4"/>
+<circle class="hole" cx="729.0" cy="465.0" r="3.4"/>
+<circle class="hole" cx="729.0" cy="499.0" r="3.4"/>
+<circle class="hole" cx="729.0" cy="533.0" r="3.4"/>
+<circle class="hole" cx="729.0" cy="567.0" r="3.4"/>
+<circle class="hole" cx="729.0" cy="601.0" r="3.4"/>
+<circle class="hole" cx="729.0" cy="635.0" r="3.4"/>
+<text class="t-g" x="729.0" y="30" text-anchor="middle">9</text>
+<circle class="hole" cx="695.0" cy="57.0" r="3.4"/>
+<circle class="hole" cx="695.0" cy="91.0" r="3.4"/>
+<circle class="hole" cx="695.0" cy="125.0" r="3.4"/>
+<circle class="hole" cx="695.0" cy="159.0" r="3.4"/>
+<circle class="hole" cx="695.0" cy="193.0" r="3.4"/>
+<circle class="hole" cx="695.0" cy="227.0" r="3.4"/>
+<circle class="hole" cx="695.0" cy="261.0" r="3.4"/>
+<circle class="hole" cx="695.0" cy="295.0" r="3.4"/>
+<circle class="hole" cx="695.0" cy="329.0" r="3.4"/>
+<circle class="hole" cx="695.0" cy="363.0" r="3.4"/>
+<circle class="hole" cx="695.0" cy="397.0" r="3.4"/>
+<circle class="hole" cx="695.0" cy="431.0" r="3.4"/>
+<circle class="hole" cx="695.0" cy="465.0" r="3.4"/>
+<circle class="hole" cx="695.0" cy="499.0" r="3.4"/>
+<circle class="hole" cx="695.0" cy="533.0" r="3.4"/>
+<circle class="hole" cx="695.0" cy="567.0" r="3.4"/>
+<circle class="hole" cx="695.0" cy="601.0" r="3.4"/>
+<circle class="hole" cx="695.0" cy="635.0" r="3.4"/>
+<text class="t-g" x="695.0" y="30" text-anchor="middle">10</text>
+<circle class="hole" cx="661.0" cy="57.0" r="3.4"/>
+<circle class="hole" cx="661.0" cy="91.0" r="3.4"/>
+<circle class="hole" cx="661.0" cy="125.0" r="3.4"/>
+<circle class="hole" cx="661.0" cy="159.0" r="3.4"/>
+<circle class="hole" cx="661.0" cy="193.0" r="3.4"/>
+<circle class="hole" cx="661.0" cy="227.0" r="3.4"/>
+<circle class="hole" cx="661.0" cy="261.0" r="3.4"/>
+<circle class="hole" cx="661.0" cy="295.0" r="3.4"/>
+<circle class="hole" cx="661.0" cy="329.0" r="3.4"/>
+<circle class="hole" cx="661.0" cy="363.0" r="3.4"/>
+<circle class="hole" cx="661.0" cy="397.0" r="3.4"/>
+<circle class="hole" cx="661.0" cy="431.0" r="3.4"/>
+<circle class="hole" cx="661.0" cy="465.0" r="3.4"/>
+<circle class="hole" cx="661.0" cy="499.0" r="3.4"/>
+<circle class="hole" cx="661.0" cy="533.0" r="3.4"/>
+<circle class="hole" cx="661.0" cy="567.0" r="3.4"/>
+<circle class="hole" cx="661.0" cy="601.0" r="3.4"/>
+<circle class="hole" cx="661.0" cy="635.0" r="3.4"/>
+<text class="t-g" x="661.0" y="30" text-anchor="middle">11</text>
+<circle class="hole" cx="627.0" cy="57.0" r="3.4"/>
+<circle class="hole" cx="627.0" cy="91.0" r="3.4"/>
+<circle class="hole" cx="627.0" cy="125.0" r="3.4"/>
+<circle class="hole" cx="627.0" cy="159.0" r="3.4"/>
+<circle class="hole" cx="627.0" cy="193.0" r="3.4"/>
+<circle class="hole" cx="627.0" cy="227.0" r="3.4"/>
+<circle class="hole" cx="627.0" cy="261.0" r="3.4"/>
+<circle class="hole" cx="627.0" cy="295.0" r="3.4"/>
+<circle class="hole" cx="627.0" cy="329.0" r="3.4"/>
+<circle class="hole" cx="627.0" cy="363.0" r="3.4"/>
+<circle class="hole" cx="627.0" cy="397.0" r="3.4"/>
+<circle class="hole" cx="627.0" cy="431.0" r="3.4"/>
+<circle class="hole" cx="627.0" cy="465.0" r="3.4"/>
+<circle class="hole" cx="627.0" cy="499.0" r="3.4"/>
+<circle class="hole" cx="627.0" cy="533.0" r="3.4"/>
+<circle class="hole" cx="627.0" cy="567.0" r="3.4"/>
+<circle class="hole" cx="627.0" cy="601.0" r="3.4"/>
+<circle class="hole" cx="627.0" cy="635.0" r="3.4"/>
+<text class="t-g" x="627.0" y="30" text-anchor="middle">12</text>
+<circle class="hole" cx="593.0" cy="57.0" r="3.4"/>
+<circle class="hole" cx="593.0" cy="91.0" r="3.4"/>
+<circle class="hole" cx="593.0" cy="125.0" r="3.4"/>
+<circle class="hole" cx="593.0" cy="159.0" r="3.4"/>
+<circle class="hole" cx="593.0" cy="193.0" r="3.4"/>
+<circle class="hole" cx="593.0" cy="227.0" r="3.4"/>
+<circle class="hole" cx="593.0" cy="261.0" r="3.4"/>
+<circle class="hole" cx="593.0" cy="295.0" r="3.4"/>
+<circle class="hole" cx="593.0" cy="329.0" r="3.4"/>
+<circle class="hole" cx="593.0" cy="363.0" r="3.4"/>
+<circle class="hole" cx="593.0" cy="397.0" r="3.4"/>
+<circle class="hole" cx="593.0" cy="431.0" r="3.4"/>
+<circle class="hole" cx="593.0" cy="465.0" r="3.4"/>
+<circle class="hole" cx="593.0" cy="499.0" r="3.4"/>
+<circle class="hole" cx="593.0" cy="533.0" r="3.4"/>
+<circle class="hole" cx="593.0" cy="567.0" r="3.4"/>
+<circle class="hole" cx="593.0" cy="601.0" r="3.4"/>
+<circle class="hole" cx="593.0" cy="635.0" r="3.4"/>
+<text class="t-g" x="593.0" y="30" text-anchor="middle">13</text>
+<circle class="hole" cx="559.0" cy="57.0" r="3.4"/>
+<circle class="hole" cx="559.0" cy="91.0" r="3.4"/>
+<circle class="hole" cx="559.0" cy="125.0" r="3.4"/>
+<circle class="hole" cx="559.0" cy="159.0" r="3.4"/>
+<circle class="hole" cx="559.0" cy="193.0" r="3.4"/>
+<circle class="hole" cx="559.0" cy="227.0" r="3.4"/>
+<circle class="hole" cx="559.0" cy="261.0" r="3.4"/>
+<circle class="hole" cx="559.0" cy="295.0" r="3.4"/>
+<circle class="hole" cx="559.0" cy="329.0" r="3.4"/>
+<circle class="hole" cx="559.0" cy="363.0" r="3.4"/>
+<circle class="hole" cx="559.0" cy="397.0" r="3.4"/>
+<circle class="hole" cx="559.0" cy="431.0" r="3.4"/>
+<circle class="hole" cx="559.0" cy="465.0" r="3.4"/>
+<circle class="hole" cx="559.0" cy="499.0" r="3.4"/>
+<circle class="hole" cx="559.0" cy="533.0" r="3.4"/>
+<circle class="hole" cx="559.0" cy="567.0" r="3.4"/>
+<circle class="hole" cx="559.0" cy="601.0" r="3.4"/>
+<circle class="hole" cx="559.0" cy="635.0" r="3.4"/>
+<text class="t-g" x="559.0" y="30" text-anchor="middle">14</text>
+<circle class="hole" cx="525.0" cy="57.0" r="3.4"/>
+<circle class="hole" cx="525.0" cy="91.0" r="3.4"/>
+<circle class="hole" cx="525.0" cy="125.0" r="3.4"/>
+<circle class="hole" cx="525.0" cy="159.0" r="3.4"/>
+<circle class="hole" cx="525.0" cy="193.0" r="3.4"/>
+<circle class="hole" cx="525.0" cy="227.0" r="3.4"/>
+<circle class="hole" cx="525.0" cy="261.0" r="3.4"/>
+<circle class="hole" cx="525.0" cy="295.0" r="3.4"/>
+<circle class="hole" cx="525.0" cy="329.0" r="3.4"/>
+<circle class="hole" cx="525.0" cy="363.0" r="3.4"/>
+<circle class="hole" cx="525.0" cy="397.0" r="3.4"/>
+<circle class="hole" cx="525.0" cy="431.0" r="3.4"/>
+<circle class="hole" cx="525.0" cy="465.0" r="3.4"/>
+<circle class="hole" cx="525.0" cy="499.0" r="3.4"/>
+<circle class="hole" cx="525.0" cy="533.0" r="3.4"/>
+<circle class="hole" cx="525.0" cy="567.0" r="3.4"/>
+<circle class="hole" cx="525.0" cy="601.0" r="3.4"/>
+<circle class="hole" cx="525.0" cy="635.0" r="3.4"/>
+<text class="t-g" x="525.0" y="30" text-anchor="middle">15</text>
+<circle class="hole" cx="491.0" cy="57.0" r="3.4"/>
+<circle class="hole" cx="491.0" cy="91.0" r="3.4"/>
+<circle class="hole" cx="491.0" cy="125.0" r="3.4"/>
+<circle class="hole" cx="491.0" cy="159.0" r="3.4"/>
+<circle class="hole" cx="491.0" cy="193.0" r="3.4"/>
+<circle class="hole" cx="491.0" cy="227.0" r="3.4"/>
+<circle class="hole" cx="491.0" cy="261.0" r="3.4"/>
+<circle class="hole" cx="491.0" cy="295.0" r="3.4"/>
+<circle class="hole" cx="491.0" cy="329.0" r="3.4"/>
+<circle class="hole" cx="491.0" cy="363.0" r="3.4"/>
+<circle class="hole" cx="491.0" cy="397.0" r="3.4"/>
+<circle class="hole" cx="491.0" cy="431.0" r="3.4"/>
+<circle class="hole" cx="491.0" cy="465.0" r="3.4"/>
+<circle class="hole" cx="491.0" cy="499.0" r="3.4"/>
+<circle class="hole" cx="491.0" cy="533.0" r="3.4"/>
+<circle class="hole" cx="491.0" cy="567.0" r="3.4"/>
+<circle class="hole" cx="491.0" cy="601.0" r="3.4"/>
+<circle class="hole" cx="491.0" cy="635.0" r="3.4"/>
+<text class="t-g" x="491.0" y="30" text-anchor="middle">16</text>
+<circle class="hole" cx="457.0" cy="57.0" r="3.4"/>
+<circle class="hole" cx="457.0" cy="91.0" r="3.4"/>
+<circle class="hole" cx="457.0" cy="125.0" r="3.4"/>
+<circle class="hole" cx="457.0" cy="159.0" r="3.4"/>
+<circle class="hole" cx="457.0" cy="193.0" r="3.4"/>
+<circle class="hole" cx="457.0" cy="227.0" r="3.4"/>
+<circle class="hole" cx="457.0" cy="261.0" r="3.4"/>
+<circle class="hole" cx="457.0" cy="295.0" r="3.4"/>
+<circle class="hole" cx="457.0" cy="329.0" r="3.4"/>
+<circle class="hole" cx="457.0" cy="363.0" r="3.4"/>
+<circle class="hole" cx="457.0" cy="397.0" r="3.4"/>
+<circle class="hole" cx="457.0" cy="431.0" r="3.4"/>
+<circle class="hole" cx="457.0" cy="465.0" r="3.4"/>
+<circle class="hole" cx="457.0" cy="499.0" r="3.4"/>
+<circle class="hole" cx="457.0" cy="533.0" r="3.4"/>
+<circle class="hole" cx="457.0" cy="567.0" r="3.4"/>
+<circle class="hole" cx="457.0" cy="601.0" r="3.4"/>
+<circle class="hole" cx="457.0" cy="635.0" r="3.4"/>
+<text class="t-g" x="457.0" y="30" text-anchor="middle">17</text>
+<circle class="hole" cx="423.0" cy="57.0" r="3.4"/>
+<circle class="hole" cx="423.0" cy="91.0" r="3.4"/>
+<circle class="hole" cx="423.0" cy="125.0" r="3.4"/>
+<circle class="hole" cx="423.0" cy="159.0" r="3.4"/>
+<circle class="hole" cx="423.0" cy="193.0" r="3.4"/>
+<circle class="hole" cx="423.0" cy="227.0" r="3.4"/>
+<circle class="hole" cx="423.0" cy="261.0" r="3.4"/>
+<circle class="hole" cx="423.0" cy="295.0" r="3.4"/>
+<circle class="hole" cx="423.0" cy="329.0" r="3.4"/>
+<circle class="hole" cx="423.0" cy="363.0" r="3.4"/>
+<circle class="hole" cx="423.0" cy="397.0" r="3.4"/>
+<circle class="hole" cx="423.0" cy="431.0" r="3.4"/>
+<circle class="hole" cx="423.0" cy="465.0" r="3.4"/>
+<circle class="hole" cx="423.0" cy="499.0" r="3.4"/>
+<circle class="hole" cx="423.0" cy="533.0" r="3.4"/>
+<circle class="hole" cx="423.0" cy="567.0" r="3.4"/>
+<circle class="hole" cx="423.0" cy="601.0" r="3.4"/>
+<circle class="hole" cx="423.0" cy="635.0" r="3.4"/>
+<text class="t-g" x="423.0" y="30" text-anchor="middle">18</text>
+<circle class="hole" cx="389.0" cy="57.0" r="3.4"/>
+<circle class="hole" cx="389.0" cy="91.0" r="3.4"/>
+<circle class="hole" cx="389.0" cy="125.0" r="3.4"/>
+<circle class="hole" cx="389.0" cy="159.0" r="3.4"/>
+<circle class="hole" cx="389.0" cy="193.0" r="3.4"/>
+<circle class="hole" cx="389.0" cy="227.0" r="3.4"/>
+<circle class="hole" cx="389.0" cy="261.0" r="3.4"/>
+<circle class="hole" cx="389.0" cy="295.0" r="3.4"/>
+<circle class="hole" cx="389.0" cy="329.0" r="3.4"/>
+<circle class="hole" cx="389.0" cy="363.0" r="3.4"/>
+<circle class="hole" cx="389.0" cy="397.0" r="3.4"/>
+<circle class="hole" cx="389.0" cy="431.0" r="3.4"/>
+<circle class="hole" cx="389.0" cy="465.0" r="3.4"/>
+<circle class="hole" cx="389.0" cy="499.0" r="3.4"/>
+<circle class="hole" cx="389.0" cy="533.0" r="3.4"/>
+<circle class="hole" cx="389.0" cy="567.0" r="3.4"/>
+<circle class="hole" cx="389.0" cy="601.0" r="3.4"/>
+<circle class="hole" cx="389.0" cy="635.0" r="3.4"/>
+<text class="t-g" x="389.0" y="30" text-anchor="middle">19</text>
+<circle class="hole" cx="355.0" cy="57.0" r="3.4"/>
+<circle class="hole" cx="355.0" cy="91.0" r="3.4"/>
+<circle class="hole" cx="355.0" cy="125.0" r="3.4"/>
+<circle class="hole" cx="355.0" cy="159.0" r="3.4"/>
+<circle class="hole" cx="355.0" cy="193.0" r="3.4"/>
+<circle class="hole" cx="355.0" cy="227.0" r="3.4"/>
+<circle class="hole" cx="355.0" cy="261.0" r="3.4"/>
+<circle class="hole" cx="355.0" cy="295.0" r="3.4"/>
+<circle class="hole" cx="355.0" cy="329.0" r="3.4"/>
+<circle class="hole" cx="355.0" cy="363.0" r="3.4"/>
+<circle class="hole" cx="355.0" cy="397.0" r="3.4"/>
+<circle class="hole" cx="355.0" cy="431.0" r="3.4"/>
+<circle class="hole" cx="355.0" cy="465.0" r="3.4"/>
+<circle class="hole" cx="355.0" cy="499.0" r="3.4"/>
+<circle class="hole" cx="355.0" cy="533.0" r="3.4"/>
+<circle class="hole" cx="355.0" cy="567.0" r="3.4"/>
+<circle class="hole" cx="355.0" cy="601.0" r="3.4"/>
+<circle class="hole" cx="355.0" cy="635.0" r="3.4"/>
+<text class="t-g" x="355.0" y="30" text-anchor="middle">20</text>
+<circle class="hole" cx="321.0" cy="57.0" r="3.4"/>
+<circle class="hole" cx="321.0" cy="91.0" r="3.4"/>
+<circle class="hole" cx="321.0" cy="125.0" r="3.4"/>
+<circle class="hole" cx="321.0" cy="159.0" r="3.4"/>
+<circle class="hole" cx="321.0" cy="193.0" r="3.4"/>
+<circle class="hole" cx="321.0" cy="227.0" r="3.4"/>
+<circle class="hole" cx="321.0" cy="261.0" r="3.4"/>
+<circle class="hole" cx="321.0" cy="295.0" r="3.4"/>
+<circle class="hole" cx="321.0" cy="329.0" r="3.4"/>
+<circle class="hole" cx="321.0" cy="363.0" r="3.4"/>
+<circle class="hole" cx="321.0" cy="397.0" r="3.4"/>
+<circle class="hole" cx="321.0" cy="431.0" r="3.4"/>
+<circle class="hole" cx="321.0" cy="465.0" r="3.4"/>
+<circle class="hole" cx="321.0" cy="499.0" r="3.4"/>
+<circle class="hole" cx="321.0" cy="533.0" r="3.4"/>
+<circle class="hole" cx="321.0" cy="567.0" r="3.4"/>
+<circle class="hole" cx="321.0" cy="601.0" r="3.4"/>
+<circle class="hole" cx="321.0" cy="635.0" r="3.4"/>
+<text class="t-g" x="321.0" y="30" text-anchor="middle">21</text>
+<circle class="hole" cx="287.0" cy="57.0" r="3.4"/>
+<circle class="hole" cx="287.0" cy="91.0" r="3.4"/>
+<circle class="hole" cx="287.0" cy="125.0" r="3.4"/>
+<circle class="hole" cx="287.0" cy="159.0" r="3.4"/>
+<circle class="hole" cx="287.0" cy="193.0" r="3.4"/>
+<circle class="hole" cx="287.0" cy="227.0" r="3.4"/>
+<circle class="hole" cx="287.0" cy="261.0" r="3.4"/>
+<circle class="hole" cx="287.0" cy="295.0" r="3.4"/>
+<circle class="hole" cx="287.0" cy="329.0" r="3.4"/>
+<circle class="hole" cx="287.0" cy="363.0" r="3.4"/>
+<circle class="hole" cx="287.0" cy="397.0" r="3.4"/>
+<circle class="hole" cx="287.0" cy="431.0" r="3.4"/>
+<circle class="hole" cx="287.0" cy="465.0" r="3.4"/>
+<circle class="hole" cx="287.0" cy="499.0" r="3.4"/>
+<circle class="hole" cx="287.0" cy="533.0" r="3.4"/>
+<circle class="hole" cx="287.0" cy="567.0" r="3.4"/>
+<circle class="hole" cx="287.0" cy="601.0" r="3.4"/>
+<circle class="hole" cx="287.0" cy="635.0" r="3.4"/>
+<text class="t-g" x="287.0" y="30" text-anchor="middle">22</text>
+<text class="t-g" x="752.0" y="61.0" text-anchor="start">2</text>
+<text class="t-g" x="752.0" y="95.0" text-anchor="start">3</text>
+<text class="t-g" x="752.0" y="129.0" text-anchor="start">4</text>
+<text class="t-g" x="752.0" y="163.0" text-anchor="start">5</text>
+<text class="t-g" x="752.0" y="197.0" text-anchor="start">6</text>
+<text class="t-g" x="752.0" y="231.0" text-anchor="start">7</text>
+<text class="t-g" x="752.0" y="265.0" text-anchor="start">8</text>
+<text class="t-g" x="752.0" y="299.0" text-anchor="start">9</text>
+<text class="t-g" x="752.0" y="333.0" text-anchor="start">10</text>
+<text class="t-g" x="752.0" y="367.0" text-anchor="start">11</text>
+<text class="t-g" x="752.0" y="401.0" text-anchor="start">12</text>
+<text class="t-g" x="752.0" y="435.0" text-anchor="start">13</text>
+<text class="t-g" x="752.0" y="469.0" text-anchor="start">14</text>
+<text class="t-g" x="752.0" y="503.0" text-anchor="start">15</text>
+<text class="t-g" x="752.0" y="537.0" text-anchor="start">16</text>
+<text class="t-g" x="752.0" y="571.0" text-anchor="start">17</text>
+<text class="t-g" x="752.0" y="605.0" text-anchor="start">18</text>
+<text class="t-g" x="752.0" y="639.0" text-anchor="start">19</text>
+<line class="edge" x1="270.0" y1="20" x2="270.0" y2="672"/>
+<text class="t-s" x="264.0" y="668" text-anchor="end">board edge</text>
+<rect class="sock" x="651.0" y="115.0" width="20" height="496.0" rx="2"/>
+<circle class="pinf" cx="661.0" cy="125.0" r="4"/>
+<text class="halo t-s" x="677.0" y="130.0" text-anchor="start">5V</text>
+<circle class="pinf" cx="661.0" cy="159.0" r="4"/>
+<text class="halo t-s" x="677.0" y="164.0" text-anchor="start">13</text>
+<circle class="pinf" cx="661.0" cy="193.0" r="4"/>
+<text class="halo t-s" x="677.0" y="198.0" text-anchor="start">12</text>
+<circle class="pinf" cx="661.0" cy="227.0" r="5"/>
+<text class="halo t-pb" x="677.0" y="232.0" text-anchor="start">11 · MISO</text>
+<circle class="pinf" cx="661.0" cy="261.0" r="5"/>
+<text class="halo t-pb" x="677.0" y="266.0" text-anchor="start">10 · SCK</text>
+<circle class="pinf" cx="661.0" cy="295.0" r="4"/>
+<text class="halo t-s" x="677.0" y="300.0" text-anchor="start">8</text>
+<circle class="pinf" cx="661.0" cy="329.0" r="5"/>
+<text class="halo t-pb" x="677.0" y="334.0" text-anchor="start">1 · CE</text>
+<circle class="pinf" cx="661.0" cy="363.0" r="5"/>
+<text class="halo t-pb" x="677.0" y="368.0" text-anchor="start">0 · MOSI</text>
+<circle class="pinf" cx="661.0" cy="397.0" r="5"/>
+<text class="halo t-pb" x="677.0" y="402.0" text-anchor="start">7 · CSN</text>
+<circle class="pinf" cx="661.0" cy="431.0" r="4"/>
+<text class="halo t-s" x="677.0" y="436.0" text-anchor="start">6</text>
+<circle class="pinf" cx="661.0" cy="465.0" r="4"/>
+<text class="halo t-s" x="677.0" y="470.0" text-anchor="start">5</text>
+<circle class="pinf" cx="661.0" cy="499.0" r="4"/>
+<text class="halo t-s" x="677.0" y="504.0" text-anchor="start">4</text>
+<circle class="pinf" cx="661.0" cy="533.0" r="4"/>
+<text class="halo t-s" x="677.0" y="538.0" text-anchor="start">RST</text>
+<circle class="pinf pwr" cx="661.0" cy="567.0" r="5"/>
+<text class="halo t-pb pwr" x="677.0" y="572.0" text-anchor="start">3V3 · VCC</text>
+<circle class="pinf" cx="661.0" cy="601.0" r="5"/>
+<text class="halo t-pb" x="677.0" y="606.0" text-anchor="start">GND · GND</text>
+<text class="t-s halo" x="661.0" y="639.0" text-anchor="middle">right header</text>
+<rect class="mod lead" x="220.11102362204718" y="75.60629921259843" width="388.18897637795277" height="200.78740157480314" rx="2"/>
+<rect class="ant" x="228.11102362204718" y="85.60629921259843" width="120.10236220472441" height="180.78740157480314" rx="2"/>
+<text class="t-s" x="288.1622047244094" y="180.0" text-anchor="middle">antenna</text>
+<text class="t-h2 halo" x="414.2055118110236" y="294.3937007874016" text-anchor="middle">nRF24L01 (on the other side)</text>
+<rect class="sqm" x="585.0" y="117.0" width="16" height="16"/>
+<circle class="pinf" cx="593.0" cy="125.0" r="5"/>
+<text class="halo t-ps" x="593.0" y="116.0" text-anchor="middle">GND</text>
+<circle class="pinf pwr" cx="559.0" cy="125.0" r="5"/>
+<text class="halo t-ps pwr" x="559.0" y="116.0" text-anchor="middle">VCC</text>
+<circle class="pinf" cx="593.0" cy="159.0" r="5"/>
+<text class="halo t-ps" x="593.0" y="150.0" text-anchor="middle">CE</text>
+<circle class="pinf" cx="559.0" cy="159.0" r="5"/>
+<text class="halo t-ps" x="559.0" y="150.0" text-anchor="middle">CSN</text>
+<circle class="pinf" cx="593.0" cy="193.0" r="5"/>
+<text class="halo t-ps" x="593.0" y="184.0" text-anchor="middle">SCK</text>
+<circle class="pinf" cx="559.0" cy="193.0" r="5"/>
+<text class="halo t-ps" x="559.0" y="184.0" text-anchor="middle">MOSI</text>
+<circle class="pinf" cx="593.0" cy="227.0" r="5"/>
+<text class="halo t-ps" x="593.0" y="218.0" text-anchor="middle">MISO</text>
+<circle class="pinf" cx="559.0" cy="227.0" r="5"/>
+<text class="halo t-ps" x="559.0" y="218.0" text-anchor="middle">IRQ</text>
+</svg></div>
+</div>
+<p class="caption">Wine red is 3.3 V. The small square marks the module's GND pin. Positions are read from the photo; check that the module's pins really sit two columns right of the header before you solder.</p>
+</section>
+
+<section>
+<div class="bc-heading">
+  <p class="bc-eyebrow">Before power</p>
+  <h2 class="bc-heading__title h2">Measure first, then plug into the ESP32C6 port</h2>
+</div>
+<ol class="bc-steps">
+<li class="bc-step"><p class="bc-step__n">Step 1</p><h3 class="bc-step__title">Check for shorts</h3><p class="bc-step__text">With a multimeter, 3V3 to GND must not beep, and the module's VCC must not connect to 5V.</p></li>
+<li class="bc-step"><p class="bc-step__n">Step 2</p><h3 class="bc-step__title">Check each wire</h3><p class="bc-step__text">Each module pin beeps to its header pin in the table, and to nothing next to it.</p></li>
+<li class="bc-step"><p class="bc-step__n">Step 3</p><h3 class="bc-step__title">Flash and type i</h3><p class="bc-step__text">Use the USB-C port marked ESP32C6, not CH343. Flash <code>firmware/nrf24_check</code> and type <code>i</code> in the serial monitor at 115200 baud.</p></li>
+</ol>
+</section>
+
+<section>
+<div class="bc-heading">
+  <p class="bc-eyebrow">First test</p>
+  <h2 class="bc-heading__title h2">Three commands tell you whether the module works and hears Blum</h2>
+</div>
+<table class="bc-table">
+<thead><tr><th scope="col">Command</th><th scope="col">What it does</th><th scope="col">What a good result looks like</th></tr></thead>
+<tbody>
+<tr><td><code>i</code></td><td>Asks the module for its registers.</td><td>Module A answers. If it says no answer, check the wiring and 3.3 V before anything else.</td></tr>
+<tr><td><code>scan</code></td><td>Carrier detect on all 126 channels, listen only.</td><td>Your Wi-Fi shows as a block. Press the Blum switch during the scan and channel 4 (2404 MHz) lights up.</td></tr>
+<tr><td><code>sniff</code></td><td>Listens on channel 4 and prints every ESB frame with a valid CRC whose address starts with DD.</td><td>A switch press prints frames with the switch and drive addresses and Blum's frame type (wake, move).</td></tr>
+<tr><td><code>self</code></td><td>Optional, needs a second module on CE GPIO22 and CSN GPIO23 with the same SPI wires. One module sends on channel 80, the other reads the NO_ACK bit on air.</td><td>Says whether module A behaves like a genuine nRF24L01+ or sends the bit inverted, which is reported for Si24R1 clones.</td></tr>
+</tbody>
+</table>
+<div class="bc-prose">
+<p>Only <code>self</code> transmits. The sniffer uses a method published by Travis Goodspeed in 2011: a 2-byte address that matches the start of any frame, with the chip's own CRC off, and the CRC checked in software. It has not been tried on these clones yet, so an empty <code>sniff</code> with a busy channel 4 in <code>scan</code> points at the method, not at the Blum.</p>
+</div>
+</section>
+
+<section>
+<div class="bc-heading">
+  <p class="bc-eyebrow">Sources</p>
+  <h2 class="bc-heading__title h3">Where the pins and the method come from</h2>
+</div>
+<ul class="bc-points">
+<li>The labels printed on your MuseLab nanoESP32-C6, read from your photo of 2026-12-26.</li>
+<li><a href="https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32c6/esp32-c6-devkitc-1/user_guide.html">Espressif, ESP32-C6-DevKitC-1 user guide</a>: strapping pins 4, 5, 8, 9, 15; GPIO12 and 13 are USB.</li>
+<li><a href="https://github.com/nRF24/RF24">nRF24/RF24 library</a>, version 1.6.2.</li>
+<li><a href="https://github.com/Port-Net/BlumServoDrive">Port-Net/BlumServoDrive</a>: Blum frame types, channels 4 and 10.</li>
+<li>Travis Goodspeed, “Promiscuity is the nRF24L01+'s duty”, 2011: the promiscuous sniffing method.</li>
+</ul>
+<span class="bc-endmark" role="img" aria-label="End"></span>
+</section>
+</main>
+</body>
+</html>
