@@ -68,6 +68,7 @@
 #include "cabinet.h"
 #include "self_result.h"
 #include "talk.h"
+#include "talk_types.h"
 
 static const uint8_t A_CE = 1, A_CSN = 7;
 static const uint8_t B_CE = 22, B_CSN = 23;
@@ -665,7 +666,6 @@ int probeRound = 0, probeAddrNext = 0;
 uint32_t probeNextMs = 0;
 
 // Replay of "close": the switch's recorded frames, sent once the user confirms.
-enum ReplayState { R_OPEN, R_GATE, R_ASK, R_END };
 static const uint32_t R_OPEN_MS = 16000, R_GATE_MS = 90000, R_ASK_MS = 30000, R_END_MS = 12000;
 ReplayState rState = R_OPEN;
 uint32_t rStateMs = 0;
@@ -674,12 +674,6 @@ talk::Replay plan;
 bool replayPlanned = false, replaySent = false, replayTimedOut = false, replaySkipped = false;
 int replayMoved = -1;          // what the user reported after sending: 1 moved, 0 not, -1 nothing
 bool replayHeardOpen = false;  // the switch was heard during this step's open prompt
-struct SendResult {
-  bool acked;
-  bool fault;        // the module stopped answering during the send
-  uint8_t ch, arc;
-  uint16_t tries;    // frames handed to the module (each with up to 5 retransmissions)
-};
 SendResult rShort, rLong;
 
 // Which prompt window the present moment falls in, or -1 (also outside the test).
