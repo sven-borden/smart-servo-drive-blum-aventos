@@ -1,6 +1,7 @@
 /*
- * nrf24_check: tests the nRF24L01 radio on the ESP32-C6 perfboard, and runs the
- * guided cabinet test that finds out whether it can hear the Blum drive.
+ * nrf24_check: tests the nRF24L01 radio on the ESP32-C6 perfboard, and runs two
+ * guided tests at the Blum cabinet: the cabinet test (can it hear Blum at all?)
+ * and the talk test (can it talk to the drive?).
  *
  * Board:   MuseLab nanoESP32-C6. Flash through the USB-C port marked ESP32C6
  *          (native USB), not the one marked CH343. Serial monitor at 115200 baud.
@@ -24,8 +25,11 @@
  *
  * Commands, from the page or typed in the serial monitor (Enter to send):
  *
- *   test       The guided cabinet test, about 5 minutes (also: hold BOOT 2 s)
+ *   talk       The guided talk test, about 3 minutes (also: hold BOOT 2 s)
+ *   test       The guided cabinet test, about 5 minutes
  *   skip       Go to the next step of the test
+ *   confirm    In the talk test's last step: send the recorded "close" now
+ *              (the page's Send close button; a short press on BOOT does the same)
  *   i          Is each module there, and what does it report?
  *   scan       Which 2.4 GHz channels are busy, about 11 s (carrier detect)
  *   watch      Report every moment a signal appears on channel 4, 10 or 52
@@ -34,6 +38,8 @@
  *              add "2m" for 2 Mbps ("sniff all 2m")
  *   stop       End the test, watch or sniff (Enter alone does too)
  *   any        Manual sniff: also print frames whose address does not start with 0xDD
+ *   exact      Listen on Blum's own addresses only (DD 51 A7 F3 xx) on channel 4
+ *   exact 52   The same on another channel
  *   self       Clone check, needs module B: one module sends, the other reads
  *              the NO_ACK bit on air
  *   m <text>   Put a mark in the recording ("m press 1"). A short press on the
@@ -43,9 +49,12 @@
  *              "dump c004.bin" as hex lines)
  *   erase      Delete all recordings
  *
- * The nRF24L01 only sends during "self", on channel 80 (2480 MHz) at the lowest
- * power. The board's own Wi-Fi uses Wi-Fi channel 13 (2461-2483 MHz, nRF
- * channels 61-83), clear of Blum's 2404, 2410 and 2452 MHz.
+ * The nRF24L01 sends only in two places. During "self", on channel 80 (2480 MHz)
+ * at the lowest power. During the talk test: one-byte frames that carry no Blum
+ * command to ask the drive for an acknowledgement, and the switch's recorded
+ * "close" message, only after the user confirms. The board's own Wi-Fi uses
+ * Wi-Fi channel 13 (2461-2483 MHz, nRF channels 61-83), clear of Blum's 2404,
+ * 2410 and 2452 MHz.
  */
 #include <SPI.h>
 #include <RF24.h>
@@ -58,6 +67,7 @@
 #include "esb.h"
 #include "cabinet.h"
 #include "self_result.h"
+#include "talk.h"
 
 static const uint8_t A_CE = 1, A_CSN = 7;
 static const uint8_t B_CE = 22, B_CSN = 23;
@@ -88,7 +98,7 @@ RF24 radioB(B_CE, B_CSN, SPI_HZ);
 RF24 *modA = &radioA;     // module A, at 4 MHz unless the wiring check chose 1 MHz
 bool okA = false, okB = false;
 
-enum Mode { IDLE, SCAN, WATCH, LISTEN };
+enum Mode { IDLE, SCAN, WATCH, LISTEN, EXACT };
 Mode mode = IDLE;
 bool sniffAny = false;
 
@@ -114,6 +124,11 @@ bool rpdLast = false;
 uint32_t listenRaw = 0, listenFrames = 0, listenSince = 0, lastReport = 0;
 uint32_t lastHealthMs = 0, moduleFaults = 0;
 cab::AddrBook book;
+
+// Exact listening (talk test, "exact"): Blum's own addresses, whole frames.
+uint8_t exactCh = 4;
+uint8_t exactExtra[5];      // pipe 0's address, in air order
+uint32_t exactFrames = 0, exactDamaged = 0;
 
 WebServer server(80);
 bool wifiOn = false;
@@ -224,9 +239,11 @@ static void readBootReason() {
 //   4    channel
 //   5    bit 7: 2 Mbps; bit 6: power detector was on; bits 0-1: pipe
 //        (0: noise+preamble 00 AA, 1: preamble+first byte AA DD, 2: AA 00)
-//   6    test step (0 = not in the test)
-//   7    0
-//   8-39 the 32 bytes the module handed over (pipe 1: they follow AA DD)
+//        bit 5: exact listening (talk test), then bits 0-2: pipe 0-5
+//   6    test step: 1-7 cabinet test, 11-16 talk test, 0 = not in a test
+//   7    exact listening: how many bytes the module handed over; else 0
+//   8-39 the bytes the module handed over (pipe 1: they follow AA DD; exact
+//        listening: they follow the 5-byte address, the rest is 0)
 
 static void sessionPath(char *buf, size_t size, unsigned no) { snprintf(buf, size, "/r%03u.log", no); }
 static void rawPath(char *buf, size_t size, unsigned no) { snprintf(buf, size, "/c%03u.bin", no); }
@@ -321,7 +338,7 @@ static size_t rawMakeRoom() {
   return allowance;
 }
 
-static void rawAppend(const uint8_t *raw, uint8_t ch, uint8_t pipe, bool rpd, uint8_t step) {
+static void rawAppend(const uint8_t *raw, uint8_t n, uint8_t ch, uint8_t flags, uint8_t step, uint8_t width) {
   if (rawFull || !rawOpen()) return;
   if (rawBytes + rawLen + 40 > rawCap) {
     rawFlush();
@@ -335,10 +352,11 @@ static void rawAppend(const uint8_t *raw, uint8_t ch, uint8_t pipe, bool rpd, ui
   uint32_t ms = millis();
   r[0] = ms & 0xFF; r[1] = (ms >> 8) & 0xFF; r[2] = (ms >> 16) & 0xFF; r[3] = ms >> 24;
   r[4] = ch;
-  r[5] = (listen2M ? 0x80 : 0) | (rpd ? 0x40 : 0) | (pipe & 3);
+  r[5] = flags;
   r[6] = step;
-  r[7] = 0;
-  memcpy(r + 8, raw, 32);
+  r[7] = width;
+  memset(r + 8, 0, 32);
+  memcpy(r + 8, raw, n > 32 ? 32 : n);
   rawLen += 40;
   if (rawLen + 40 > sizeof rawBuf) rawFlush();
 }
@@ -562,8 +580,14 @@ static void wifiStart();
 static void wifiStop();
 
 enum { S_CHECK, S_QUIET, S_HOP, S_BEST, S_2M, S_NOWIFI, S_PUSH, S_SUMMARY, S_COUNT };
+enum { T_CHECK, T_L4, T_L52, T_PUSH, T_PROBE, T_REPLAY, T_SUMMARY, T_COUNT };
+static const int MAX_STEPS = S_COUNT;
+static_assert(T_COUNT <= MAX_STEPS, "the per-step arrays hold both tests");
 
 bool testOn = false, testDone = false;
+bool talkTest = false;            // the running (or last) test is the talk test
+const cab::StepDef *stepList = nullptr;
+int stepCount = 0;
 int testStep = -1;
 uint32_t stepStartMs = 0;
 const cab::StepDef *curDef = nullptr;
@@ -580,9 +604,10 @@ double quietCapsPerSec = 0;
 uint32_t quietBlum = 0, quietOther = 0;
 int bestIdx = 0;
 bool best2M = false;
-bool stepRan[S_COUNT], stepSkipped[S_COUNT];
-uint8_t energyMask[S_COUNT][cab::MAX_PROMPTS];    // channels with a clear signal after each prompt
-uint16_t framesNear[S_COUNT][cab::MAX_PROMPTS];   // frames of any address after each prompt
+bool stepRan[MAX_STEPS], stepSkipped[MAX_STEPS], skippedByHand[MAX_STEPS];
+uint8_t energyMask[MAX_STEPS][cab::MAX_PROMPTS];    // channels with a clear signal after each prompt
+uint16_t framesNear[MAX_STEPS][cab::MAX_PROMPTS];   // frames of any address after each prompt
+uint16_t emptyNear[MAX_STEPS][cab::MAX_PROMPTS];    // of those: empty Blum frames (acknowledgements)
 // Switch presses per channel: how many were listened to, how many the detector saw.
 int switchPrompts[cab::NCH], switchSignals[cab::NCH];
 uint32_t quietListenMs = 0;   // when the quiet step started listening (raw captures kept for 10 s)
@@ -590,12 +615,72 @@ uint32_t foundBlum = 0, foundBlumNear = 0, foundAcks = 0, foundNoAck = 0;
 uint32_t foundByRate[2], foundByCh[cab::NCH];
 uint8_t foundAddr[5];
 bool foundHaveAddr = false;
-uint8_t foundTypes[8];
+uint16_t foundTypes[8];   // 0x100 | message type for the switch's frames, else the command byte
 int foundNTypes = 0;
 int movedYes = 0, movedNo = 0;
 String summaryText;
 
 static bool framesFound() { return foundBlum > 0 || book.repeated() > 0; }
+
+// Talk test results.
+static const int MAX_HEARD = 96;
+talk::Heard heard[MAX_HEARD];     // every frame exact listening decoded in the talk test
+int nHeard = 0;
+uint32_t heardDropped = 0;
+struct ExactCount {
+  uint16_t whole, cut, damaged, empty, sw0A, sw0B, other;
+  uint16_t byPipe[6];
+  uint16_t nearPrompt[cab::MAX_PROMPTS];   // whole frames after each prompt
+  uint16_t emptyNearPrompt[cab::MAX_PROMPTS];
+};
+ExactCount exCount[MAX_STEPS];
+
+// Acknowledgement check: one-byte frames to addresses where the drive may
+// listen, each sent until acknowledged or PROBE_BUDGET_MS have passed,
+// cycling over channels 4, 52 and 10.
+struct ProbeAddr {
+  const char *name;
+  uint32_t id;
+  uint8_t last;
+};
+static const ProbeAddr PROBE_ADDRS[] = {
+    {"link, pipe 01 (the switch's frames go here)", talk::LINK_ID, 0x01},
+    {"link, pipe 02", talk::LINK_ID, 0x02},
+    {"FC 0B 48, pipe 01 (named in the switch's frame)", talk::NAMED_ID, 0x01},
+    {"FC 0B 48, pipe 02", talk::NAMED_ID, 0x02},
+    {"F4 DC 92, pipe 01 (the switch's own number)", talk::SWITCH_ID, 0x01},
+};
+static const int N_PROBE = sizeof PROBE_ADDRS / sizeof PROBE_ADDRS[0];
+static const int PROBE_ROUNDS = 4;            // low, high, low, high power
+static const uint32_t PROBE_BUDGET_MS = 120;
+static const uint8_t TX_ORDER[cab::NCH] = {4, 52, 10};
+struct ProbeCell {
+  uint16_t rounds, acked, tries, arcSum, faults;
+  uint16_t ackByCh[cab::NCH];
+  uint8_t ackLen;              // payload of the last acknowledgement that carried one
+  uint8_t ackPayload[32];
+};
+ProbeCell probe[N_PROBE][2];   // [address][0: low power, 1: high power]
+int probeRound = 0, probeAddrNext = 0;
+uint32_t probeNextMs = 0;
+
+// Replay of "close": the switch's recorded frames, sent once the user confirms.
+enum ReplayState { R_OPEN, R_GATE, R_ASK, R_END };
+static const uint32_t R_OPEN_MS = 16000, R_GATE_MS = 90000, R_ASK_MS = 30000, R_END_MS = 12000;
+ReplayState rState = R_OPEN;
+uint32_t rStateMs = 0;
+bool rConfirm = false;
+talk::Replay plan;
+bool replayPlanned = false, replaySent = false, replayTimedOut = false, replaySkipped = false;
+int replayMoved = -1;          // what the user reported after sending: 1 moved, 0 not, -1 nothing
+bool replayHeardOpen = false;  // the switch was heard during this step's open prompt
+struct SendResult {
+  bool acked;
+  bool fault;        // the module stopped answering during the send
+  uint8_t ch, arc;
+  uint16_t tries;    // frames handed to the module (each with up to 5 retransmissions)
+};
+SendResult rShort, rLong;
 
 // Which prompt window the present moment falls in, or -1 (also outside the test).
 static int testPrompt() {
@@ -607,6 +692,31 @@ static cab::Win *testWin(int c) {
   if (!testOn || !curDef || c < 0) return nullptr;
   int p = testPrompt();
   return p >= 0 ? &st.near[p][c] : &st.away[c];
+}
+
+// The step number stored with each raw capture: 1-7 in the cabinet test,
+// 11-16 in the talk test, 0 outside a test.
+static uint8_t stepTag() { return testOn ? (uint8_t)((talkTest ? 10 : 0) + testStep + 1) : 0; }
+
+// What a frame on a Blum address is, as far as known: one of the switch's
+// messages, a drive command as Port-Net's library names them, or an empty
+// frame (an acknowledgement). n payload bytes are at hand, len on air.
+static void printBlumKind(const uint8_t *p, int n, int len) {
+  if (len == 0) {
+    out.print("  <- empty (an acknowledgement)");
+    return;
+  }
+  if (n >= 5 && p[4] == 0x02) {
+    out.printf("  <- switch message 0x%02X", p[3]);
+    if (p[3] == 0x0B && n >= 13) out.printf(", byte 12 = 0x%02X", p[12]);
+    return;
+  }
+  if (n >= 6 && p[4] == 0x01) {
+    const char *t = blumType(p[5]);
+    if (t) out.printf("  <- drive command: %s", t);
+    else out.printf("  <- drive command 0x%02X", p[5]);
+    if (p[5] == 0x26 && n >= 13) out.printf(", byte 12 = 0x%02X", p[12]);
+  }
 }
 
 // ---------- listen (sniff): promiscuous ESB capture ----------
@@ -668,11 +778,15 @@ static void noteBlumFrame(const esb::Frame &f, int c, bool near) {
     memcpy(foundAddr, f.addr, 5);
     foundHaveAddr = true;
   }
-  if (f.len >= 6) {
-    uint8_t t = f.payload[5];
+  // The switch's frames carry 0x02 at byte 4 and their type at byte 3;
+  // Port-Net's drive-to-drive frames carry 0x01 at byte 4 and the command at byte 5.
+  int t = -1;
+  if (f.len >= 5 && f.payload[4] == 0x02) t = 0x100 | f.payload[3];
+  else if (f.len >= 6 && f.payload[4] == 0x01) t = f.payload[5];
+  if (t >= 0) {
     bool known = false;
     for (int i = 0; i < foundNTypes; i++) known |= foundTypes[i] == t;
-    if (!known && foundNTypes < 8) foundTypes[foundNTypes++] = t;
+    if (!known && foundNTypes < 8) foundTypes[foundNTypes++] = (uint16_t)t;
   }
 }
 
@@ -683,7 +797,8 @@ static void handleCapture(const uint8_t *raw, uint8_t pipe, bool rpd) {
   // 10 s of quiet listening: the rest is noise and would fill the flash.
   bool keep = !testOn || testPrompt() >= 0 ||
               (curDef && curDef->kind == cab::STEP_QUIET && millis() - quietListenMs < 10000);
-  if (keep) rawAppend(raw, listenCh, pipe, rpd, testOn ? (uint8_t)(testStep + 1) : 0);
+  if (keep)
+    rawAppend(raw, 32, listenCh, (listen2M ? 0x80 : 0) | (rpd ? 0x40 : 0) | (pipe & 3), stepTag(), 0);
   esb::Frame f;
   bool ok;
   if (pipe == 1) {
@@ -706,6 +821,7 @@ static void handleCapture(const uint8_t *raw, uint8_t pipe, bool rpd) {
     else if (slot >= 0 && book.windows(slot) >= 2) w->other++;   // see cab::AddrBook
   }
   if (blum) noteBlumFrame(f, c, p >= 0);
+  if (blum && f.len == 0 && testOn && p >= 0) emptyNear[testStep][p]++;
   if (!blum && !sniffAny && !testOn) return;
   listenFrames++;
   flashFrameUntil = millis() + 150;
@@ -714,14 +830,7 @@ static void handleCapture(const uint8_t *raw, uint8_t pipe, bool rpd) {
   printHex(f.addr, 5);
   out.printf("  pid %u  %s  len %2u", f.pid, f.noAck ? "no-ack" : "ack-req", f.len);
   if (f.len) { out.print("  "); printHex(f.payload, f.len); }
-  if (blum && f.len >= 6) {
-    const char *t = blumType(f.payload[5]);
-    if (t) out.printf("  <- %s", t);
-    if (f.payload[5] == 0x26 && f.len >= 13)
-      out.printf(" %s", f.payload[12] == 0x10 ? "(0x10)" : f.payload[12] == 0x01 ? "(0x01)" : "");
-  } else if (blum && f.len == 0) {
-    out.print("  <- empty acknowledge");
-  }
+  if (blum) printBlumKind(f.payload, f.len, f.len);
   if (plain) out.print("  <- noise-like address, ignored");
   else if (!blum)
     out.printf("  <- other address, seen %u time%s, after %d different press%s%s", book.count[slot],
@@ -799,6 +908,133 @@ static void cmdSniff(bool hop, uint8_t ch, bool twoM) {
   endLine();
 }
 
+// ---------- exact listening: Blum's own addresses, whole frames ----------
+// The talk test listens only to the addresses the switch and drive use, with
+// a 5-byte address match, so every capture is a real frame and starts at its
+// first payload bit. The chip's own CRC check stays off (the CRC is checked
+// here) and so does its auto-acknowledge: the board never answers anything.
+// Pipes 1-5: DD 51 A7 F3 01, 02, 00, 03, 04. Pipe 0: one more address.
+
+static bool setupExact(RF24 &r, uint8_t ch, const uint8_t extra[5]) {
+  if (!fresh(r)) return false;
+  r.setAutoAck(false);
+  r.disableDynamicPayloads();
+  r.disableCRC();
+  r.setAddressWidth(5);
+  r.setPayloadSize(talk::WIDTH);
+  for (int pipe = 0; pipe < 6; pipe++) {
+    uint8_t air[5], reg[5];
+    talk::pipeAddr(extra, pipe, air);
+    talk::toRegister(air, reg);
+    r.openReadingPipe(pipe, reg);   // pipes 2-5: RF24 writes reg[0] only, the last byte on air
+  }
+  r.setChannel(ch);
+  r.startListening();
+  return true;
+}
+
+static void beginExact(uint8_t ch, const uint8_t extra[5]) {
+  RF24 *r = listener();
+  exactCh = ch;
+  memcpy(exactExtra, extra, 5);
+  setupExact(*r, ch, extra);
+  exactFrames = exactDamaged = 0;
+  listenSince = lastReport = lastHealthMs = millis();
+  mode = EXACT;
+}
+
+static void handleExact(const uint8_t *raw, uint8_t pipe) {
+  if (pipe > 5) return;
+  uint8_t addr[5];
+  talk::pipeAddr(exactExtra, pipe, addr);
+  rawAppend(raw, talk::WIDTH, exactCh, (uint8_t)(0x20 | pipe), stepTag(), talk::WIDTH);
+  talk::Heard h;
+  memset(&h, 0, sizeof h);
+  int d = talk::decodeExact(addr, raw, talk::WIDTH, h);
+  ExactCount *ec = testOn ? &exCount[testStep] : nullptr;
+  if (d == talk::NOT_A_FRAME) {   // the address matched, the CRC did not: a damaged frame
+    exactDamaged++;
+    if (ec) ec->damaged++;
+    return;
+  }
+  int p = testPrompt();
+  h.ms = millis();
+  h.ch = exactCh;
+  h.pipe = pipe;
+  h.step = (int8_t)(testOn ? testStep : -1);
+  h.prompt = (int8_t)p;
+  h.closePress = p >= 0 && curDef->promptKind[p] == cab::PROMPT_CLOSE;
+  exactFrames++;
+  if (ec) {
+    if (!h.full) ec->cut++;   // longer than the capture, or a damaged length field: not counted as heard
+    else {
+      ec->byPipe[pipe]++;
+      ec->whole++;
+      int type = talk::switchType(h);
+      if (h.len == 0) ec->empty++;
+      else if (type == 0x0A) ec->sw0A++;
+      else if (type == 0x0B) ec->sw0B++;
+      else ec->other++;
+      if (p >= 0) {
+        ec->nearPrompt[p]++;
+        if (h.len == 0) ec->emptyNearPrompt[p]++;
+      }
+    }
+  }
+  if (testOn && talkTest) {
+    if (nHeard < MAX_HEARD) heard[nHeard++] = h;
+    else heardDropped++;
+    if (curDef->kind == cab::STEP_REPLAY && p == 0 && talk::kindOf(h) == talk::K_SWITCH) replayHeardOpen = true;
+  }
+  flashFrameUntil = millis() + 150;
+  stamp();
+  out.printf("ch %u x%u  ", exactCh, pipe);
+  printHex(addr, 5);
+  out.printf("  pid %u  %s  len %2u", h.pid, h.noAck ? "no-ack" : "ack-req", h.len);
+  if (h.n) {
+    out.print("  ");
+    printHex(h.payload, h.n);
+  }
+  if (!h.full) out.printf("  (cut: %u of %u bytes captured, CRC not checked)", h.n, h.len);
+  printBlumKind(h.payload, h.n, h.len);
+  if (p >= 0) out.printf("  [press %d]", p + 1);
+  out.println();
+  endLine();
+}
+
+// About 5 ms of listening per call; loop() serves the page in between.
+static void exactStep() {
+  RF24 *r = listener();
+  uint32_t start = micros();
+  while (micros() - start < 5000) {
+    uint8_t pipe = 0;
+    uint8_t raw[32];
+    for (int guard = 0; guard < 6 && r->available(&pipe); guard++) {
+      r->read(raw, talk::WIDTH);
+      handleExact(raw, pipe);
+    }
+  }
+  if (!testOn && millis() - lastReport > 30000) {
+    lastReport = millis();
+    stamp();
+    out.printf("still listening on channel %u: %lu frames, %lu damaged\n", exactCh, (unsigned long)exactFrames,
+               (unsigned long)exactDamaged);
+    endLine();
+  }
+}
+
+static void cmdExact(uint8_t ch) {
+  idleAll();
+  if (!needModule()) return;
+  uint8_t extra[5];
+  talk::addrFromId(talk::SWITCH_ID, 1, extra);
+  beginExact(ch, extra);
+  stamp();
+  out.printf("Listening on channel %u (%u MHz) to DD 51 A7 F3 01, 02, 00, 03, 04 and DD 92 DC F4 01 only. "
+             "The board never answers. Press the Blum switch.\n", ch, 2400 + ch);
+  endLine();
+}
+
 // ---------- module health ----------
 // While listening: the channel and data-rate registers must read back what was
 // written. While idle: a written channel must read back. A mismatch means a
@@ -806,19 +1042,22 @@ static void cmdSniff(bool hop, uint8_t ch, bool twoM) {
 
 static void healthCheck(uint32_t now) {
   static uint32_t lastIdle = 0;
-  if (mode == LISTEN) {
+  if (mode == LISTEN || mode == EXACT) {
     if (now - lastHealthMs < 1000) return;
     lastHealthMs = now;
     RF24 *r = listener();
     uint8_t ch = r->getChannel();
     rf24_datarate_e dr = r->getDataRate();
-    if (ch == listenCh && dr == (listen2M ? RF24_2MBPS : RF24_1MBPS)) return;
+    uint8_t wantCh = mode == LISTEN ? listenCh : exactCh;
+    bool want2M = mode == LISTEN && listen2M;
+    if (ch == wantCh && dr == (want2M ? RF24_2MBPS : RF24_1MBPS)) return;
     moduleFaults++;
     stamp();
     out.printf("MODULE FAULT: channel register reads %u (expected %u). A loose wire or a supply dip. "
-               "Restarting the module.\n", ch, listenCh);
+               "Restarting the module.\n", ch, wantCh);
     endLine();
-    if (!setupListen(*r, listenCh, listen2M)) {
+    bool ok = mode == LISTEN ? setupListen(*r, listenCh, listen2M) : setupExact(*r, exactCh, exactExtra);
+    if (!ok) {
       stamp();
       out.println("The module does not answer any more.");
       endLine();
@@ -842,7 +1081,7 @@ static void healthCheck(uint32_t now) {
 
 static void heartbeat(uint32_t now) {
   static uint32_t last = 0;
-  if (!testOn && mode != LISTEN) { last = now; return; }
+  if (!testOn && mode != LISTEN && mode != EXACT) { last = now; return; }
   if (now - last < 60000) return;
   last = now;
   stamp();
@@ -869,27 +1108,78 @@ static const cab::StepDef STEPS[S_COUNT] = {
   {"Switch on channels 4, 10 and 52",
    "Press the switch each time the screen says so. The board hops over Blum's three channels.",
    cab::STEP_LISTEN, cab::RUN_ALWAYS, cab::CH_HOP, cab::RATE_1M, false, 40, 2, {6, 24},
-   {cab::PROMPT_SWITCH, cab::PROMPT_SWITCH}, {"Press the switch (the flap opens)", "Press the switch (the flap closes)"}},
+   {cab::PROMPT_SWITCH, cab::PROMPT_CLOSE}, {"Press the switch (the flap opens)", "Press the switch (the flap closes)"}},
   {"Switch on the busiest channel",
    "Same again. The board now stays on the channel where the switch showed up, to catch every frame.",
    cab::STEP_LISTEN, cab::RUN_ALWAYS, cab::CH_BEST, cab::RATE_1M, false, 40, 2, {6, 24},
-   {cab::PROMPT_SWITCH, cab::PROMPT_SWITCH}, {"Press the switch (the flap opens)", "Press the switch (the flap closes)"}},
+   {cab::PROMPT_SWITCH, cab::PROMPT_CLOSE}, {"Press the switch (the flap opens)", "Press the switch (the flap closes)"}},
   {"Switch at 2 Mbps",
    "No frame was found at 1 Mbps, so the board now listens at the faster data rate.",
    cab::STEP_LISTEN, cab::RUN_IF_NO_FRAMES, cab::CH_HOP, cab::RATE_2M, false, 40, 2, {6, 24},
-   {cab::PROMPT_SWITCH, cab::PROMPT_SWITCH}, {"Press the switch (the flap opens)", "Press the switch (the flap closes)"}},
+   {cab::PROMPT_SWITCH, cab::PROMPT_CLOSE}, {"Press the switch (the flap opens)", "Press the switch (the flap closes)"}},
   {"Switch with the board's Wi-Fi off",
    "Still no frame. In 6 s the board turns its Wi-Fi off until the end of this step. This page then "
    "keeps counting down and beeping on its own, and the board's LED turns green when to press. "
    "The page reconnects by itself.",
    cab::STEP_LISTEN, cab::RUN_IF_NO_FRAMES, cab::CH_HOP, cab::RATE_1M, true, 46, 2, {12, 30},
-   {cab::PROMPT_SWITCH, cab::PROMPT_SWITCH}, {"Press the switch (the flap opens)", "Press the switch (the flap closes)"}},
+   {cab::PROMPT_SWITCH, cab::PROMPT_CLOSE}, {"Press the switch (the flap opens)", "Press the switch (the flap closes)"}},
   {"Push on the front",
    "Does the drive transmit when the flap is pushed open? Push the front when told, then close the flap with the switch.",
    cab::STEP_LISTEN, cab::RUN_ALWAYS, cab::CH_HOP, cab::RATE_BEST, false, 40, 2, {6, 24},
-   {cab::PROMPT_FRONT, cab::PROMPT_SWITCH}, {"Push the front (the flap opens)", "Press the switch (the flap closes)"}},
+   {cab::PROMPT_FRONT, cab::PROMPT_CLOSE}, {"Push the front (the flap opens)", "Press the switch (the flap closes)"}},
   {"Summary", "The result is below. Everything stays recorded on the board.",
    cab::STEP_SUMMARY, cab::RUN_ALWAYS, cab::CH_HOP, cab::RATE_1M, false, 0, 0, {0, 0}, {0, 0}, {nullptr, nullptr}},
+};
+
+// The talk test: listen to Blum's own addresses, ask the drive for an
+// acknowledgement, then replay the switch's "close" once the user confirms.
+// 8 flap moves: open and close in each listening step and in the replay step.
+static const cab::StepDef TALK[T_COUNT] = {
+  {"Check the module and the board",
+   "Nothing to do. The board checks the radio module, its wiring and its own supply.",
+   cab::STEP_CHECK, cab::RUN_ALWAYS, cab::CH_HOP, cab::RATE_1M, false, 3, 0, {0, 0}, {0, 0}, {nullptr, nullptr}},
+  {"Listen on channel 4",
+   "Press the switch each time the screen says so. The board listens only to Blum's own addresses on channel 4 "
+   "and records every frame and every acknowledgement whole. It never answers.",
+   cab::STEP_EXACT, cab::RUN_ALWAYS, cab::CH_BEST, cab::RATE_1M, false, 34, 2, {6, 20},
+   {cab::PROMPT_SWITCH, cab::PROMPT_CLOSE}, {"Press the switch (the flap opens)", "Press the switch (the flap closes)"}},
+  {"Listen on channel 52",
+   "Same again on channel 52, the other channel the switch used in the first test.",
+   cab::STEP_EXACT, cab::RUN_ALWAYS, cab::CH_BEST, cab::RATE_1M, false, 34, 2, {6, 20},
+   {cab::PROMPT_SWITCH, cab::PROMPT_CLOSE}, {"Press the switch (the flap opens)", "Press the switch (the flap closes)"}},
+  {"Push on the front",
+   "Push the front when told (the flap opens), then close it with the switch. The board listens on channel 52, "
+   "where one frame showed up after a push in the first test.",
+   cab::STEP_EXACT, cab::RUN_ALWAYS, cab::CH_BEST, cab::RATE_1M, false, 34, 2, {6, 20},
+   {cab::PROMPT_FRONT, cab::PROMPT_CLOSE}, {"Push the front (the flap opens)", "Press the switch (the flap closes)"}},
+  {"Ask the drive for an acknowledgement",
+   "Nothing to press, keep away from the flap. The board sends one-byte frames that carry no Blum command to the "
+   "drive's addresses and counts the acknowledgements: this shows whether this module can talk to the drive. If "
+   "the flap moves anyway, tap The flap moved.",
+   cab::STEP_PROBE, cab::RUN_ALWAYS, cab::CH_HOP, cab::RATE_1M, false, 12, 0, {0, 0}, {0, 0}, {nullptr, nullptr}},
+  {"Replay \"close\"",
+   "Open the flap with the switch when the screen says so. The board then asks you before it sends the switch's "
+   "recorded close message.",
+   cab::STEP_REPLAY, cab::RUN_ALWAYS, cab::CH_BEST, cab::RATE_1M, false, 0, 1, {6, 0},
+   {cab::PROMPT_SWITCH, cab::PROMPT_SWITCH}, {"Press the switch (the flap opens)", nullptr}},
+  {"Summary", "The result is below. Everything stays recorded on the board.",
+   cab::STEP_SUMMARY, cab::RUN_ALWAYS, cab::CH_HOP, cab::RATE_1M, false, 0, 0, {0, 0}, {0, 0}, {nullptr, nullptr}},
+};
+
+// Channel and pipe-0 address of each talk step that listens.
+struct ExactPlan {
+  uint8_t ch;
+  uint32_t extraId;
+  uint8_t extraLast;
+};
+static const ExactPlan EXACT_PLAN[T_COUNT] = {
+  {0, 0, 0},
+  {4, talk::SWITCH_ID, 0x01},   // the switch's own number, in case the drive answers it there
+  {52, talk::NAMED_ID, 0x01},   // the number named in the switch's 14-byte frame
+  {52, talk::NAMED_ID, 0x02},   // pipe 02 is where Port-Net's drives talk to each other
+  {0, 0, 0},
+  {0, talk::NAMED_ID, 0x01},    // the replay step listens on the recorded close's channel
+  {0, 0, 0},
 };
 
 static void testResetResults() {
@@ -903,6 +1193,7 @@ static void testResetResults() {
   best2M = false;
   memset(stepRan, 0, sizeof stepRan);
   memset(stepSkipped, 0, sizeof stepSkipped);
+  memset(skippedByHand, 0, sizeof skippedByHand);
   memset(energyMask, 0, sizeof energyMask);
   memset(framesNear, 0, sizeof framesNear);
   memset(switchPrompts, 0, sizeof switchPrompts);
@@ -915,6 +1206,16 @@ static void testResetResults() {
   moduleFaults = 0;
   book.clear();
   summaryText = "";
+  memset(emptyNear, 0, sizeof emptyNear);
+  nHeard = 0;
+  heardDropped = 0;
+  memset(exCount, 0, sizeof exCount);
+  memset(probe, 0, sizeof probe);
+  memset(&plan, 0, sizeof plan);
+  replayPlanned = replaySent = replayTimedOut = replaySkipped = replayHeardOpen = rConfirm = false;
+  replayMoved = -1;
+  memset(&rShort, 0, sizeof rShort);
+  memset(&rLong, 0, sizeof rLong);
 }
 
 static void runCheck() {
@@ -1041,7 +1342,7 @@ static void listenReport() {
         energyMask[testStep][p] |= (uint8_t)(1 << c);
         detectorPresses[c]++;
       }
-      if (curDef->promptKind[p] == cab::PROMPT_SWITCH) {
+      if (cab::switchPrompt(curDef->promptKind[p])) {
         switchPrompts[c]++;
         switchSignals[c] += v.signal;
       }
@@ -1059,6 +1360,11 @@ static void listenReport() {
   }
   if (foundByRate[1] && !foundByRate[0]) best2M = true;
   endLine();
+}
+
+static void sizeText(char *buf, size_t size, size_t bytes) {
+  if (bytes < 10240) snprintf(buf, size, "%u bytes", (unsigned)bytes);
+  else snprintf(buf, size, "%u KB", (unsigned)(bytes / 1024));
 }
 
 static void sumLine(const char *fmt, ...) {
@@ -1082,17 +1388,13 @@ static void channelList(char *buf, size_t size, uint8_t mask) {
   if (!buf[0]) snprintf(buf, size, "none");
 }
 
-static void printSummary() {
-  summaryText = "";
-  char rawName[16], chans[24];
-  snprintf(rawName, sizeof rawName, "c%03u.bin", sessionNo);
-  out.println();
-  sumLine("=== Cabinet test summary ===");
+// Returns false if the module did not answer (nothing else was tested).
+static bool sumModule() {
   if (!checkModuleOk) {
     sumLine("Module: NO ANSWER. Check the 7 wires against docs/stage1-wiring.html and that 3.3 V reaches the "
             "module. Nothing else could be tested.");
     endLine();
-    return;
+    return false;
   }
   if (!spiErr && !moduleFaults) sumLine("Module and wiring: OK (0 errors in 252 register reads, no fault during the test).");
   else {
@@ -1104,6 +1406,16 @@ static void printSummary() {
               (unsigned long)moduleFaults);
   }
   sumLine("Board start: %s.%s", bootReason, bootWarn ? " Use a stronger charger or another cable." : "");
+  return true;
+}
+
+static void printSummary() {
+  summaryText = "";
+  char rawName[16], chans[24];
+  snprintf(rawName, sizeof rawName, "c%03u.bin", sessionNo);
+  out.println();
+  sumLine("=== Cabinet test summary ===");
+  if (!sumModule()) return;
   if (quietCapsPerSec < 0.5)
     sumLine("Listening mode: FAILS (%.1f captures/s). This module refuses the 2-byte address, so no frame can be "
             "captured; only the detector worked. A genuine nRF24L01+ fixes this.", quietCapsPerSec);
@@ -1131,12 +1443,17 @@ static void printSummary() {
     if (foundHaveAddr)
       sumLine("Address: %02X %02X %02X %02X %02X.", foundAddr[0], foundAddr[1], foundAddr[2], foundAddr[3], foundAddr[4]);
     if (foundNTypes) {
-      char types[160] = "";
+      char types[200] = "";
       for (int i = 0; i < foundNTypes; i++) {
-        const char *t = blumType(foundTypes[i]);
         size_t n = strlen(types);
-        if (t) snprintf(types + n, sizeof types - n, "%s%s", n ? ", " : "", t);
-        else snprintf(types + n, sizeof types - n, "%s0x%02X", n ? ", " : "", foundTypes[i]);
+        const char *sep = n ? ", " : "";
+        if (foundTypes[i] & 0x100) {
+          snprintf(types + n, sizeof types - n, "%sswitch message 0x%02X", sep, foundTypes[i] & 0xFF);
+        } else {
+          const char *t = blumType((uint8_t)foundTypes[i]);
+          if (t) snprintf(types + n, sizeof types - n, "%sdrive command %s", sep, t);
+          else snprintf(types + n, sizeof types - n, "%sdrive command 0x%02X", sep, foundTypes[i]);
+        }
       }
       sumLine("Frame types: %s.", types);
     }
@@ -1181,20 +1498,608 @@ static void printSummary() {
   }
   if (stepRan[S_PUSH]) {
     uint16_t pushFrames = framesNear[S_PUSH][0];
+    uint16_t pushEmpty = emptyNear[S_PUSH][0];
     uint8_t pushEnergy = energyMask[S_PUSH][0];
     channelList(chans, sizeof chans, pushEnergy);
-    if (pushFrames || pushEnergy)
-      sumLine("Front push: the drive transmitted (%u frames, signal on channel %s). The final device may learn of "
-              "front openings by radio.", pushFrames, chans);
+    char energyText[64] = "";
+    if (pushEnergy) snprintf(energyText, sizeof energyText, " (power detector: signal on channel %s)", chans);
+    if (pushFrames > pushEmpty)
+      sumLine("Front push: %u frame(s) with data after the push%s. Something transmits when the front is pushed; "
+              "the final device may learn of front openings by radio.", pushFrames - pushEmpty, energyText);
+    else if (pushFrames)
+      sumLine("Front push: only %u empty frame(s) after the push%s. An empty frame is an acknowledgement; the frame "
+              "it answered was not heard, so this does not show that the drive transmits when pushed.", pushFrames,
+              energyText);
+    else if (pushEnergy)
+      sumLine("Front push: no frame, but the power detector saw a signal on channel %s after the push. Not enough to "
+              "say the drive transmits.", chans);
     else
       sumLine("Front push: nothing heard on channel 4, 10 or 52 after the push%s. Either the drive stays silent "
               "when pushed (then the final device needs the reed sensor) or its frames were missed.",
               framesNear[S_PUSH][1] || energyMask[S_PUSH][1] ? ", while the switch press in the same step was heard" : "");
   }
   if (movedYes || movedNo) sumLine("You reported: the flap moved %d time(s), did not move %d time(s).", movedYes, movedNo);
-  if (storageOk)
-    sumLine("Files on the board: r%03u.log (everything above) and %s (%u KB of raw captures).", sessionNo, rawName,
-            (unsigned)((rawBytes + rawLen) / 1024));
+  if (storageOk) {
+    char size[24];
+    sizeText(size, sizeof size, rawBytes + rawLen);
+    sumLine("Files on the board: r%03u.log (everything above) and %s (%s of raw captures).", sessionNo, rawName, size);
+  }
+  endLine();
+}
+
+// ---------- talk test: sending ----------
+// The module as a sender, set up the way Blum's devices use the radio: 5-byte
+// address, dynamic payload length, CRC-16, automatic acknowledgement with up
+// to 5 retransmissions 1.25 ms apart, acknowledgements that may carry data.
+
+static bool setupTx(RF24 &r, const uint8_t air[5], uint8_t ch, bool high) {
+  if (!fresh(r)) return false;
+  r.setPALevel(high ? RF24_PA_MAX : RF24_PA_LOW);
+  r.setAddressWidth(5);
+  r.setCRCLength(RF24_CRC_16);
+  r.setAutoAck(true);
+  r.enableDynamicPayloads();
+  r.enableAckPayload();
+  r.setRetries(4, 5);
+  r.setChannel(ch);
+  uint8_t reg[5];
+  talk::toRegister(air, reg);
+  r.openWritingPipe(reg);
+  r.stopListening();
+  return true;
+}
+
+// One frame with the chip's own retransmissions (one PID, so a receiver
+// keeps only the first copy). Not RF24's write(): in RF24 1.6.2 that waits
+// forever if the module stops completing a send, for instance after a supply
+// dip at full power (errHandler() tests the pointer, not the flag it points
+// to). Returns 1 if acknowledged, 0 if not, -1 if the module did not finish.
+static const uint32_t TX_DEADLINE_MS = 25;   // 6 tries of a 14-byte frame take under 10 ms
+static int txFrame(RF24 &r, const uint8_t *payload, uint8_t len) {
+  r.flush_tx();
+  r.startFastWrite(payload, len, false);
+  uint32_t t0 = millis();
+  for (;;) {
+    bool sent = false, failed = false, rx = false;
+    r.whatHappened(sent, failed, rx);
+    if (sent || failed) {
+      r.ce(LOW);
+      if (failed) r.flush_tx();
+      if (sent && failed) return -1;   // all bits set: the status read 0xFF, nobody answered
+      return sent ? 1 : 0;
+    }
+    if (millis() - t0 > TX_DEADLINE_MS) {
+      r.ce(LOW);
+      r.flush_tx();
+      return -1;
+    }
+  }
+}
+
+// Hands an acknowledgement's data, if any, to ack (32 bytes) and its length to ackLen.
+static void readAckPayload(RF24 &r, uint8_t *ack, uint8_t *ackLen) {
+  if (ackLen) *ackLen = 0;
+  uint8_t pipe = 0;
+  if (!r.available(&pipe)) return;
+  uint8_t n = r.getDynamicPayloadSize();
+  uint8_t buf[32];
+  if (!n) return;
+  r.read(buf, n);
+  if (ack && ackLen) {
+    memcpy(ack, buf, n);
+    *ackLen = n;
+  }
+}
+
+// Probe frames: one frame again and again, cycling over the channels in
+// `order`, until it is acknowledged or budgetMs have passed.
+static SendResult sendUntilAck(RF24 &r, const uint8_t *payload, uint8_t len, const uint8_t *order, int nOrder,
+                               uint32_t budgetMs, uint8_t *ack, uint8_t *ackLen) {
+  SendResult res = {false, false, order[0], 0, 0};
+  if (ackLen) *ackLen = 0;
+  uint32_t t0 = millis();
+  for (int k = 0;; k++) {
+    res.ch = order[k % nOrder];
+    r.setChannel(res.ch);
+    int got = txFrame(r, payload, len);
+    res.tries++;
+    if (got < 0) { res.fault = true; return res; }
+    res.arc = r.getARC();
+    if (got) {
+      res.acked = true;
+      readAckPayload(r, ack, ackLen);
+      return res;
+    }
+    if (millis() - t0 >= budgetMs) return res;
+  }
+}
+
+// The replayed frames: one frame per channel at most, in `order`, stopping
+// at the first acknowledgement. A frame the drive does not acknowledge may
+// still have reached it, and each frame handed over again is a new message
+// to the drive, so the replay never repeats a frame on the same channel.
+static SendResult sendOncePerChannel(RF24 &r, const uint8_t *payload, uint8_t len, const uint8_t *order, int nOrder) {
+  SendResult res = {false, false, order[0], 0, 0};
+  for (int k = 0; k < nOrder; k++) {
+    res.ch = order[k];
+    r.setChannel(res.ch);
+    int got = txFrame(r, payload, len);
+    res.tries++;
+    if (got < 0) { res.fault = true; return res; }
+    res.arc = r.getARC();
+    if (got) {
+      res.acked = true;
+      readAckPayload(r, nullptr, nullptr);
+      return res;
+    }
+  }
+  return res;
+}
+
+// After sending: the channel register must read back what was written last.
+static void txHealth(RF24 &r, uint8_t ch) {
+  uint8_t got = r.getChannel();
+  if (got == ch) return;
+  moduleFaults++;
+  stamp();
+  out.printf("MODULE FAULT after sending: channel register reads %u (expected %u). A loose wire, or the supply dips "
+             "when the module transmits (no capacitor across its supply pins).\n", got, ch);
+  endLine();
+}
+
+static bool probeAckedAt(int high) {
+  for (int a = 0; a < N_PROBE; a++)
+    if (probe[a][high].acked) return true;
+  return false;
+}
+
+// One address per call, so the page keeps answering. Round k starts at
+// 1.5 s + 2.5 s * k; even rounds at low power, odd rounds at high power.
+static void probeTick(uint32_t t) {
+  if (probeRound >= PROBE_ROUNDS || t < 1500 + 2500UL * probeRound) return;
+  RF24 *r = listener();
+  bool high = probeRound % 2 == 1;
+  const ProbeAddr &pa = PROBE_ADDRS[probeAddrNext];
+  ProbeCell &c = probe[probeAddrNext][high];
+  uint8_t air[5];
+  talk::addrFromId(pa.id, pa.last, air);
+  stamp();
+  out.printf("probe round %d (%s power) to ", probeRound + 1, high ? "high" : "low");
+  printHex(air, 5);
+  if (!setupTx(*r, air, TX_ORDER[0], high)) {
+    out.println(": the module does not answer");
+    endLine();
+  } else {
+    const uint8_t zero = 0x00;
+    uint8_t ack[32], ackLen = 0;
+    SendResult s = sendUntilAck(*r, &zero, 1, TX_ORDER, cab::NCH, PROBE_BUDGET_MS, ack, &ackLen);
+    if (s.fault) {   // not counted as a round: nothing can be said about the drive
+      c.faults++;
+      moduleFaults++;
+      out.printf(": the MODULE STOPPED ANSWERING during the send (try %u, channel %u). A loose wire, or the supply "
+                 "dips when it transmits.\n", s.tries, s.ch);
+    } else if (s.acked) {
+      c.rounds++;
+      c.tries += s.tries;
+      c.acked++;
+      c.arcSum += s.arc;
+      int ci = cab::channelIndex(s.ch);
+      if (ci >= 0) c.ackByCh[ci]++;
+      out.printf(": ACKNOWLEDGED on channel %u (try %u, %u retransmission%s)", s.ch, s.tries, s.arc,
+                 s.arc == 1 ? "" : "s");
+      if (ackLen) {
+        c.ackLen = ackLen;
+        memcpy(c.ackPayload, ack, ackLen);
+        out.print(", the acknowledgement carried ");
+        printHex(ack, ackLen);
+      }
+      out.println();
+    } else {
+      c.rounds++;
+      c.tries += s.tries;
+      out.printf(": no acknowledgement in %u tries over channels 4, 52 and 10\n", s.tries);
+    }
+    endLine();
+    if (!s.fault) txHealth(*r, s.ch);
+    r->powerDown();
+  }
+  if (++probeAddrNext >= N_PROBE) {
+    probeAddrNext = 0;
+    probeRound++;
+  }
+}
+
+static void probeReport() {
+  stamp();
+  out.printf("Step %d result (acknowledgements, %d rounds):\n", testStep + 1, PROBE_ROUNDS);
+  for (int a = 0; a < N_PROBE; a++) {
+    uint8_t air[5];
+    talk::addrFromId(PROBE_ADDRS[a].id, PROBE_ADDRS[a].last, air);
+    const ProbeCell &lo = probe[a][0], &hi = probe[a][1];
+    out.print("  ");
+    printHex(air, 5);
+    out.printf("  %s: acknowledged at low power %u of %u, at high power %u of %u", PROBE_ADDRS[a].name, lo.acked,
+               lo.rounds, hi.acked, hi.rounds);
+    uint16_t acked = lo.acked + hi.acked;
+    if (acked)
+      out.printf(" (channel 4: %u, 10: %u, 52: %u; %.1f retransmissions on average)", lo.ackByCh[0] + hi.ackByCh[0],
+                 lo.ackByCh[1] + hi.ackByCh[1], lo.ackByCh[2] + hi.ackByCh[2], (lo.arcSum + hi.arcSum) / (double)acked);
+    out.println();
+  }
+  endLine();
+}
+
+// ---------- talk test: replay of "close" ----------
+
+static void printPlan() {
+  stamp();
+  out.printf("Recorded close to replay (from step %d), channel %u, address ", plan.fromStep + 1, plan.ch);
+  printHex(plan.addr, 5);
+  out.println(":");
+  if (plan.withShort) {
+    out.print("  7-byte frame  ");
+    printHex(plan.shortP, plan.shortLen);
+    out.printf("\n  then after %lu ms the 14-byte frame  ", (unsigned long)plan.gapMs);
+  } else {
+    out.print("  14-byte frame alone (its 7-byte frame was not recorded whole)  ");
+  }
+  printHex(plan.longP, plan.longLen);
+  out.println();
+  endLine();
+}
+
+static void printSend(const char *what, const SendResult &s) {
+  stamp();
+  if (s.fault)
+    out.printf("  %s: the MODULE STOPPED ANSWERING during the send (channel %u)\n", what, s.ch);
+  else if (s.acked)
+    out.printf("  %s: ACKNOWLEDGED on channel %u, try %u (%u retransmission%s)\n", what, s.ch, s.tries, s.arc,
+               s.arc == 1 ? "" : "s");
+  else
+    out.printf("  %s: not acknowledged (sent on %u channel%s)\n", what, s.tries, s.tries == 1 ? "" : "s");
+  endLine();
+}
+
+// Sends the recorded frames: the 7-byte one, then the 14-byte one after the
+// gap the switch left, each on the recorded channel first. If the probe
+// showed that the drive acknowledges this module, a frame left without an
+// acknowledgement there goes once on each other channel. If not, the
+// recorded channel only: then the drive can never get the message twice.
+static void replaySend() {
+  idleAll();
+  RF24 *r = listener();
+  bool anyAck = probeAckedAt(0) || probeAckedAt(1);
+  bool high = !probeAckedAt(0);   // low power is enough if the drive answered it
+  uint8_t order[cab::NCH];
+  int n = 0;
+  order[n++] = plan.ch;
+  if (anyAck)
+    for (int i = 0; i < cab::NCH; i++)
+      if (TX_ORDER[i] != plan.ch) order[n++] = TX_ORDER[i];
+  stamp();
+  out.printf("REPLAY: sending the recorded close at %s power on channel %u%s.\n", high ? "high" : "low", plan.ch,
+             anyAck ? ", then once on each other channel if it is not acknowledged" : " only");
+  endLine();
+  replaySent = true;
+  if (!setupTx(*r, plan.addr, order[0], high)) {
+    out.println("  The module does not answer: nothing was sent.");
+    endLine();
+    replaySent = false;
+    return;
+  }
+  if (plan.withShort) {
+    rShort = sendOncePerChannel(*r, plan.shortP, plan.shortLen, order, n);
+    if (rShort.acked) {   // the 14-byte frame goes first where the 7-byte one got through
+      for (int i = 0; i < n; i++)
+        if (order[i] == rShort.ch) { order[i] = order[0]; order[0] = rShort.ch; }
+    }
+    delay(plan.gapMs);
+  }
+  if (!rShort.fault) rLong = sendOncePerChannel(*r, plan.longP, plan.longLen, order, n);
+  if (plan.withShort) printSend("7-byte frame", rShort);
+  if (!rShort.fault) printSend("14-byte frame", rLong);
+  if (rShort.fault || rLong.fault) moduleFaults++;
+  else txHealth(*r, rLong.ch);
+  uint8_t extra[5];
+  talk::addrFromId(EXACT_PLAN[T_REPLAY].extraId, EXACT_PLAN[T_REPLAY].extraLast, extra);
+  beginExact(plan.ch, extra);   // listen again: the drive may say something afterwards
+}
+
+static void setReplayState(ReplayState s) {
+  rState = s;
+  rStateMs = millis();
+}
+
+static void finishStep();
+
+static void replayTick(uint32_t t) {
+  uint32_t in = millis() - rStateMs;
+  switch (rState) {
+    case R_OPEN:
+      if (t < R_OPEN_MS) return;
+      setReplayState(R_GATE);
+      rConfirm = false;
+      stamp();
+      out.printf("WAITING FOR YOU: if the flap is open and nothing is in its way, tap Send close (or press BOOT "
+                 "briefly). %s\n", replayHeardOpen ? "The board heard the switch open the flap."
+                                                   : "The board did not hear the switch this time: check that the flap is open.");
+      endLine();
+      return;
+    case R_GATE:
+      if (rConfirm) {
+        replaySend();
+        setReplayState(R_ASK);
+        stamp();
+        out.println("Did the flap close? Tap The flap moved or It did not move.");
+        endLine();
+      } else if (in >= R_GATE_MS) {
+        replayTimedOut = true;
+        setReplayState(R_END);
+        stamp();
+        out.println("No confirmation within 90 s: nothing was sent. Close the flap with the switch.");
+        endLine();
+      }
+      return;
+    case R_ASK:
+      if (replayMoved < 0 && in < R_ASK_MS) return;
+      setReplayState(R_END);
+      if (replayMoved != 1) {
+        stamp();
+        out.println("If the flap is still open, close it with the switch now.");
+        endLine();
+      }
+      return;
+    case R_END:
+      if (in >= R_END_MS) finishStep();
+      return;
+  }
+}
+
+static long replayLeftMs() {
+  uint32_t in = millis() - rStateMs;
+  switch (rState) {
+    case R_OPEN: return (long)R_OPEN_MS - (long)(millis() - stepStartMs);
+    case R_GATE: return (long)R_GATE_MS - (long)in;
+    case R_ASK: return (long)R_ASK_MS - (long)in;
+    default: return (long)R_END_MS - (long)in;
+  }
+}
+
+static const char *replayInstruction() {
+  switch (rState) {
+    case R_OPEN: return curDef->instruction;
+    case R_GATE:
+      return replayHeardOpen
+                 ? "The board heard the switch open the flap. Check that nothing is in the flap's way: it may close as "
+                   "soon as you tap Send close. The board then sends the switch's recorded close message once."
+                 : "The board did not hear the switch this time. If the flap is open and nothing is in its way, tap "
+                   "Send close: it may close at once. If the flap is closed, open it with the switch first.";
+    case R_ASK: return "Sent. Did the flap close?";
+    default:
+      if (replayMoved == 1) return "Done. The summary comes next.";
+      if (replayTimedOut) return "Nothing was sent. If the flap is open, close it with the switch.";
+      return "If the flap is still open, close it with the switch now.";
+  }
+}
+
+static void addMark(const char *text);
+
+static bool gateOpen() { return testOn && curDef && curDef->kind == cab::STEP_REPLAY && rState == R_GATE; }
+
+static void cmdConfirm() {
+  if (!gateOpen()) {
+    out.println("Nothing to confirm now.");
+    endLine();
+    return;
+  }
+  rConfirm = true;
+  addMark("confirmed: send close");
+}
+
+static void exactReport() {
+  const ExactCount &e = exCount[testStep];
+  stamp();
+  out.printf("Step %d result (channel %u, Blum's own addresses): %u whole frames (switch 0x0A: %u, 0x0B: %u, "
+             "empty: %u, other: %u), %u cut, %u damaged\n", testStep + 1, exactCh, e.whole, e.sw0A, e.sw0B, e.empty,
+             e.other, e.cut, e.damaged);
+  for (int p = 0; p < curDef->nPrompts; p++)
+    out.printf("  press %d: %u whole frames, %u of them empty\n", p + 1, e.nearPrompt[p], e.emptyNearPrompt[p]);
+  endLine();
+}
+
+// ---------- talk test: summary ----------
+
+static void printTalkSummary() {
+  summaryText = "";
+  char rawName[16];
+  snprintf(rawName, sizeof rawName, "c%03u.bin", sessionNo);
+  out.println();
+  sumLine("=== Talk test summary ===");
+  if (!sumModule()) return;
+
+  // What exact listening heard.
+  uint16_t byPipe[6] = {0, 0, 0, 0, 0, 0};
+  uint16_t switchWhole = 0;
+  for (int s = T_L4; s <= T_PUSH; s++) {
+    if (!stepRan[s]) continue;
+    const ExactCount &e = exCount[s];
+    for (int i = 0; i < 6; i++) byPipe[i] += e.byPipe[i];
+    if (s == T_PUSH) continue;
+    switchWhole += e.sw0A + e.sw0B;
+    sumLine("Channel %u, switch presses: %u whole frames (switch 0x0A: %u, 0x0B: %u, empty: %u, other: %u), %u cut, "
+            "%u damaged%s.", EXACT_PLAN[s].ch, e.whole, e.sw0A, e.sw0B, e.empty, e.other, e.cut, e.damaged,
+            skippedByHand[s] ? " (step skipped by hand)" : "");
+  }
+  {
+    uint16_t cut = 0;
+    for (int s = T_L4; s <= T_PUSH; s++) cut += exCount[s].cut;
+    if (cut)
+      sumLine("Cut frames claim more than 14 bytes: either longer messages than the switch's, or a damaged length "
+              "field. Their CRC could not be checked; the log shows their first bytes.");
+  }
+  {
+    char heardList[200] = "", silent[64] = "";
+    for (int i = 1; i < 6; i++) {
+      size_t n = strlen(byPipe[i] ? heardList : silent);
+      char *b = byPipe[i] ? heardList : silent;
+      size_t size = byPipe[i] ? sizeof heardList : sizeof silent;
+      if (byPipe[i]) snprintf(b + n, size - n, "%sDD 51 A7 F3 %02X (%u)", n ? ", " : "", talk::PIPE_LAST[i], byPipe[i]);
+      else snprintf(b + n, size - n, "%s%02X", n ? ", " : "", talk::PIPE_LAST[i]);
+    }
+    if (heardList[0]) sumLine("Addresses heard: %s. Silent: %s.", heardList, silent[0] ? silent : "none");
+    if (byPipe[0]) sumLine("The extra address of a step (pipe 0) was heard %u time(s): see the log.", byPipe[0]);
+  }
+  if (switchWhole) {
+    char seq[220] = "";
+    int shown = 0;
+    int b12[2] = {-1, -1};   // byte 12 of the 14-byte frame on open and on close presses
+    bool b12Mixed[2] = {false, false};
+    for (int i = 0; i < nHeard && shown < 24; i++) {
+      const talk::Heard &h = heard[i];
+      int type = talk::switchType(h);
+      if (!h.full || type < 0 || h.n < 6) continue;
+      size_t n = strlen(seq);
+      snprintf(seq + n, sizeof seq - n, "%s%02X:%02X", n ? " " : "", type, h.payload[5]);
+      shown++;
+      if (type == 0x0B && h.n >= 13 && h.prompt >= 0) {
+        int k = h.closePress ? 1 : 0;
+        if (b12[k] >= 0 && b12[k] != h.payload[12]) b12Mixed[k] = true;
+        b12[k] = h.payload[12];
+      }
+    }
+    sumLine("Switch frames in order (type:byte 5): %s.", seq);
+    char b12Text[2][16];
+    for (int k = 0; k < 2; k++) {
+      if (b12[k] < 0) snprintf(b12Text[k], sizeof b12Text[k], "not recorded");
+      else if (b12Mixed[k]) snprintf(b12Text[k], sizeof b12Text[k], "varies");
+      else snprintf(b12Text[k], sizeof b12Text[k], "0x%02X", b12[k]);
+    }
+    sumLine("Byte 12 of the 14-byte frame: %s on open presses, %s on close presses.", b12Text[0], b12Text[1]);
+  } else if (stepRan[T_L4] || stepRan[T_L52]) {
+    sumLine("No switch frame was recorded whole. If the flap moved at the presses, send me %s and the log.", rawName);
+  }
+  if (heardDropped) sumLine("(%lu frames were printed but not kept for the summary: the list was full.)", (unsigned long)heardDropped);
+
+  if (stepRan[T_PUSH] && skippedByHand[T_PUSH]) {
+    sumLine("Front push: step skipped by hand, no conclusion.");
+  } else if (stepRan[T_PUSH]) {
+    const ExactCount &e = exCount[T_PUSH];
+    uint16_t all = e.nearPrompt[0], empty = e.emptyNearPrompt[0];
+    if (all > empty)
+      sumLine("Front push: %u frame(s) with data on Blum's addresses after the push. Something transmits when the "
+              "front is pushed, so the final device may learn of front openings by radio.", all - empty);
+    else if (all)
+      sumLine("Front push: only %u empty frame(s) after the push. An empty frame is an acknowledgement; the frame it "
+              "answered was not heard, so this does not show that the drive transmits when pushed.", all);
+    else
+      sumLine("Front push: nothing on Blum's addresses on channel 52 after the push. For front openings the final "
+              "device probably needs a sensor of its own (a reed contact).");
+  }
+
+  uint16_t roundsAt[2] = {0, 0}, txFaults = 0;
+  for (int a = 0; a < N_PROBE; a++)
+    for (int k = 0; k < 2; k++) {
+      roundsAt[k] += probe[a][k].rounds;
+      txFaults += probe[a][k].faults;
+    }
+  if (stepRan[T_PROBE] && !roundsAt[0] && !roundsAt[1]) {
+    sumLine("Acknowledgements: not measured (%s).", txFaults ? "the module failed while sending" : "the step was skipped");
+  } else if (stepRan[T_PROBE]) {
+    const ProbeCell &lo = probe[0][0], &hi = probe[0][1];
+    if (lo.acked + hi.acked) {
+      char chans[24] = "";
+      for (int c = 0; c < cab::NCH; c++) {
+        if (!(lo.ackByCh[c] + hi.ackByCh[c])) continue;
+        size_t n = strlen(chans);
+        snprintf(chans + n, sizeof chans - n, "%s%u", n ? ", " : "", cab::CHANNELS[c]);
+      }
+      sumLine("Acknowledgements: YES. The drive acknowledged this module on DD 51 A7 F3 01 in %u of %u rounds (low "
+              "power %u of %u, high power %u of %u), on channel %s. This clone module can talk to the drive.",
+              lo.acked + hi.acked, lo.rounds + hi.rounds, lo.acked, lo.rounds, hi.acked, hi.rounds, chans);
+    } else if (probeAckedAt(0) || probeAckedAt(1)) {
+      sumLine("Acknowledgements: none on DD 51 A7 F3 01, but on another address (see below), so this module's "
+              "acknowledgements work.");
+    } else {
+      const char *powers = roundsAt[0] && roundsAt[1] ? "at low and high power"
+                           : (roundsAt[0] ? "at low power only (the step ended early)" : "at high power only");
+      sumLine("Acknowledgements: NONE, on any of the %d addresses and channels 4, 52 and 10, %s. Either this clone "
+              "sets the \"no acknowledgement\" bit the wrong way round (a known Si24R1 fault) or the drive does not "
+              "answer there. A genuine nRF24L01+ module settles which.", N_PROBE, powers);
+    }
+    if (txFaults)
+      sumLine("The module stopped answering %u time(s) while sending. Its supply probably dips when it transmits: "
+              "solder a capacitor (10 uF or more) across its supply pins.", txFaults);
+    for (int a = 1; a < N_PROBE; a++) {
+      uint16_t acked = probe[a][0].acked + probe[a][1].acked;
+      if (!acked) continue;
+      uint8_t air[5];
+      talk::addrFromId(PROBE_ADDRS[a].id, PROBE_ADDRS[a].last, air);
+      sumLine("Also acknowledged: %02X %02X %02X %02X %02X (%s), %u time(s).", air[0], air[1], air[2], air[3], air[4],
+              PROBE_ADDRS[a].name, acked);
+    }
+    for (int a = 0; a < N_PROBE; a++)
+      for (int k = 0; k < 2; k++)
+        if (probe[a][k].ackLen) {
+          char hex[100] = "";
+          for (int i = 0; i < probe[a][k].ackLen; i++) {
+            size_t n = strlen(hex);
+            snprintf(hex + n, sizeof hex - n, "%s%02X", i ? " " : "", probe[a][k].ackPayload[i]);
+          }
+          sumLine("An acknowledgement carried data (%s): %s.", PROBE_ADDRS[a].name, hex);
+          k = 2;
+        }
+  }
+
+  if (replaySkipped) {
+    sumLine("Replay: not tried. No close press of the switch was recorded whole, so there was nothing to replay.");
+  } else if (!replayPlanned) {
+    sumLine("Replay: not reached.");
+  } else if (replayTimedOut) {
+    sumLine("Replay: not sent, no confirmation within 90 s.");
+  } else if (!replaySent) {
+    sumLine("Replay: not sent (the step was skipped or the module did not answer).");
+  } else {
+    char s7[72] = "", s14[72];
+    if (plan.withShort && rShort.acked)
+      snprintf(s7, sizeof s7, "7-byte frame acknowledged on channel %u, ", rShort.ch);
+    else if (plan.withShort)
+      snprintf(s7, sizeof s7, "7-byte frame not acknowledged (sent on %u channel%s), ", rShort.tries,
+               rShort.tries == 1 ? "" : "s");
+    if (rShort.fault) snprintf(s14, sizeof s14, "then the module stopped answering");
+    else if (rLong.acked) snprintf(s14, sizeof s14, "14-byte frame acknowledged on channel %u", rLong.ch);
+    else snprintf(s14, sizeof s14, "14-byte frame not acknowledged (sent on %u channel%s)", rLong.tries,
+                  rLong.tries == 1 ? "" : "s");
+    sumLine("Replay: sent the close recorded in step %d (%s%s).", plan.fromStep + 1, s7, s14);
+    if (rShort.fault || rLong.fault)
+      sumLine("The module stopped answering during the replay, so it is not known what reached the drive.");
+    if (replayMoved == 0 && !replayHeardOpen)
+      sumLine("Careful: the board had not heard the switch open the flap before the replay, so the flap may already "
+              "have been closed. Read the next line with that in mind.");
+    if (replayMoved == 1) {
+      sumLine("RESULT: the flap closed on the replayed message. The drive accepts a recorded close press, so the "
+              "auto-close device can work by replaying it. Next: check that it keeps working after more real "
+              "presses (byte 5 changes at every frame).");
+      if (!rLong.acked)
+        sumLine("The drive acted on frames it did not acknowledge: they reach it, but no acknowledgement comes back "
+                "(probably the clone's flipped bit). The final device can repeat each frame instead of waiting for "
+                "an acknowledgement.");
+    }
+    else if (replayMoved == 0 && rLong.acked)
+      sumLine("RESULT: the drive acknowledged the replayed message but the flap did not move, so it rejects a "
+              "repeated message (byte 5 probably works as a rolling code). Next: pair the board as a device of its "
+              "own instead of replaying.");
+    else if (replayMoved == 0)
+      sumLine("RESULT: the flap did not move, and the replayed frames were not acknowledged, so it is open whether "
+              "they reached the drive in a form it accepts. The acknowledgement line above tells which way to go.");
+    else
+      sumLine("Replay: you did not say whether the flap moved. Tell me what it did.");
+  }
+  if (movedYes || movedNo) sumLine("You reported: the flap moved %d time(s), did not move %d time(s).", movedYes, movedNo);
+  if (storageOk) {
+    char size[24];
+    sizeText(size, sizeof size, rawBytes + rawLen);
+    sumLine("Files on the board: r%03u.log (everything above) and %s (%s of raw captures).", sessionNo, rawName, size);
+  }
   endLine();
 }
 
@@ -1205,18 +2110,19 @@ static void testAdvance() {
   idleAll();
   for (;;) {
     testStep++;
-    if (testStep >= S_COUNT) { testOn = false; curDef = nullptr; return; }
-    if (testStep == S_SUMMARY || STEPS[testStep].runIf != cab::RUN_IF_NO_FRAMES || !framesFound()) break;
+    if (testStep >= stepCount) { testOn = false; curDef = nullptr; return; }
+    const cab::StepDef &d = stepList[testStep];
+    if (d.kind == cab::STEP_SUMMARY || d.runIf != cab::RUN_IF_NO_FRAMES || !framesFound()) break;
     stepSkipped[testStep] = true;
     stamp();
-    out.printf("Step %d skipped (%s): frames already found.\n", testStep + 1, STEPS[testStep].title);
+    out.printf("Step %d skipped (%s): frames already found.\n", testStep + 1, d.title);
     endLine();
   }
   startStep();
 }
 
 static void startStep() {
-  curDef = &STEPS[testStep];
+  curDef = &stepList[testStep];
   stepStartMs = millis();
   st.clear();
   memset(timeline, 0, sizeof timeline);
@@ -1224,13 +2130,13 @@ static void startStep() {
   stepRan[testStep] = true;
   if (curDef->kind != cab::STEP_SUMMARY) {
     stamp();
-    out.printf("--- Step %d of %d: %s ---\n", testStep + 1, S_COUNT - 1, curDef->title);
+    out.printf("--- Step %d of %d: %s ---\n", testStep + 1, stepCount - 1, curDef->title);
     endLine();
   }
   switch (curDef->kind) {
     case cab::STEP_CHECK:
       runCheck();
-      if (!checkModuleOk) { testStep = S_SUMMARY - 1; testAdvance(); }
+      if (!checkModuleOk) { testStep = stepCount - 2; testAdvance(); }
       break;
     case cab::STEP_QUIET:
       startScan(ENV_SWEEPS);
@@ -1242,13 +2148,48 @@ static void startStep() {
       beginListen(hop, cab::CHANNELS[bestIdx], twoM);
       break;
     }
+    case cab::STEP_EXACT: {
+      uint8_t extra[5];
+      talk::addrFromId(EXACT_PLAN[testStep].extraId, EXACT_PLAN[testStep].extraLast, extra);
+      beginExact(EXACT_PLAN[testStep].ch, extra);
+      stamp();
+      out.printf("Listening on channel %u to DD 51 A7 F3 01, 02, 00, 03, 04 and ", exactCh);
+      printHex(extra, 5);
+      out.println(". The board never answers.");
+      endLine();
+      break;
+    }
+    case cab::STEP_PROBE:
+      probeRound = probeAddrNext = 0;
+      break;
+    case cab::STEP_REPLAY: {
+      plan = talk::planReplay(heard, nHeard);
+      if (!plan.ok) {
+        replaySkipped = true;
+        stepSkipped[testStep] = true;
+        stamp();
+        out.println("Step skipped: no close press of the switch was recorded whole, so there is nothing to replay.");
+        endLine();
+        testAdvance();
+        break;
+      }
+      replayPlanned = true;
+      setReplayState(R_OPEN);
+      rConfirm = false;
+      printPlan();
+      uint8_t extra[5];
+      talk::addrFromId(EXACT_PLAN[testStep].extraId, EXACT_PLAN[testStep].extraLast, extra);
+      beginExact(plan.ch, extra);
+      break;
+    }
     default:
-      printSummary();
+      if (talkTest) printTalkSummary();
+      else printSummary();
       testOn = false;
       testDone = true;
       curDef = nullptr;
       stamp();
-      out.println("=== Cabinet test finished ===");
+      out.println(talkTest ? "=== Talk test finished ===" : "=== Cabinet test finished ===");
       endLine();
       break;
   }
@@ -1259,6 +2200,8 @@ static void finishStep() {
   scanForTest = false;
   if (curDef->kind == cab::STEP_QUIET) quietReport();
   else if (curDef->kind == cab::STEP_LISTEN) listenReport();
+  else if (curDef->kind == cab::STEP_EXACT) exactReport();
+  else if (curDef->kind == cab::STEP_PROBE) probeReport();
   if (curDef->wifiOff && !wifiOn) {
     wifiStart();
   }
@@ -1281,25 +2224,33 @@ static void testTick(uint32_t now) {
     endLine();
     wifiStop();
   }
-  if (t >= curDef->seconds * 1000UL) finishStep();
+  if (curDef->kind == cab::STEP_PROBE) probeTick(t);
+  if (curDef->kind == cab::STEP_REPLAY) replayTick(t);   // ends by itself, not after a fixed time
+  else if (t >= curDef->seconds * 1000UL) finishStep();
 }
 
-static void cmdTest() {
+static void startTest(bool talk) {
   if (testOn) {
-    out.println("The test is already running.");
+    out.println("A test is already running.");
     endLine();
     return;
   }
   idleAll();
   testResetResults();
+  talkTest = talk;
+  stepList = talk ? TALK : STEPS;
+  stepCount = talk ? (int)T_COUNT : (int)S_COUNT;
   testOn = true;
   testDone = false;
   testStep = -1;
   stamp();
-  out.println("=== Cabinet test starts ===");
+  out.println(talk ? "=== Talk test starts ===" : "=== Cabinet test starts ===");
   endLine();
   testAdvance();
 }
+
+static void cmdTest() { startTest(false); }
+static void cmdTalk() { startTest(true); }
 
 static void testStop() {
   idleAll();
@@ -1321,6 +2272,7 @@ static void cmdStop() {
   idleAll();
   stamp();
   if (was == LISTEN) out.printf("Sniff stopped: %lu raw captures, %lu frames.\n", (unsigned long)listenRaw, (unsigned long)listenFrames);
+  else if (was == EXACT) out.printf("Listening stopped: %lu frames, %lu damaged.\n", (unsigned long)exactFrames, (unsigned long)exactDamaged);
   else if (was == WATCH) out.printf("Watch stopped: %lu signal bursts.\n", (unsigned long)watchEvents);
   else if (was == SCAN) out.println("Scan stopped.");
   endLine();
@@ -1446,21 +2398,31 @@ static void markMoved(bool moved) {
   snprintf(text, sizeof text, "step %d: the flap %s", testStep + 1, moved ? "moved" : "did NOT move");
   if (moved) movedYes++;
   else movedNo++;
+  if (testOn && curDef && curDef->kind == cab::STEP_REPLAY && rState == R_ASK && replayMoved < 0)
+    replayMoved = moved ? 1 : 0;
   addMark(text);
 }
 
 // ---------- files ----------
 
 // One raw capture record as a text line: ms channel rate pipe rpd step hex.
+// Exact listening shows its pipe as x0-x5 and only the bytes it captured.
 static int rawLine(const uint8_t *r, char *line, size_t size) {
   uint32_t ms = r[0] | (r[1] << 8) | ((uint32_t)r[2] << 16) | ((uint32_t)r[3] << 24);
-  int n = snprintf(line, size, "%lu %u %s %u %u %u ", (unsigned long)ms, r[4], (r[5] & 0x80) ? "2M" : "1M", r[5] & 3,
+  bool exact = r[5] & 0x20;
+  char pipe[4];
+  if (exact) snprintf(pipe, sizeof pipe, "x%u", (unsigned)(r[5] & 7));
+  else snprintf(pipe, sizeof pipe, "%u", (unsigned)(r[5] & 3));
+  int n = snprintf(line, size, "%lu %u %s %s %u %u ", (unsigned long)ms, r[4], (r[5] & 0x80) ? "2M" : "1M", pipe,
                    (r[5] >> 6) & 1, r[6]);
-  for (int i = 0; i < 32 && n + 3 < (int)size; i++) n += snprintf(line + n, size - n, "%02X", r[8 + i]);
+  int bytes = exact && r[7] && r[7] <= 32 ? r[7] : 32;
+  for (int i = 0; i < bytes && n + 3 < (int)size; i++) n += snprintf(line + n, size - n, "%02X", r[8 + i]);
   if (n + 2 < (int)size) { line[n++] = '\n'; line[n] = 0; }
   return n;
 }
-static const char RAW_HEADER[] = "# ms channel rate pipe rpd step raw32 (pipe 1: the bytes after AA DD)\n";
+static const char RAW_HEADER[] =
+    "# ms channel rate pipe rpd step raw (pipe 1: the bytes after AA DD; pipe x0-x5: exact listening, the bytes "
+    "after the 5-byte address; step 11-16: talk test)\n";
 
 // Parses "r004.log" or "c004.bin" into a flash path. Returns 'r', 'c' or 0.
 static char parseName(const char *name, char *path, size_t size, unsigned *no) {
@@ -1526,8 +2488,8 @@ static void cmdDump(const char *name) {
 // ---------- commands ----------
 
 static void printHelp() {
-  out.println("Commands: test, skip, i, scan, watch, sniff [ch|all] [2m], stop, any, self, m <note>, files, "
-              "dump <file>, erase");
+  out.println("Commands: talk, test, skip, confirm, i, scan, watch, sniff [ch|all] [2m], exact [ch], stop, any, "
+              "self, m <note>, files, dump <file>, erase");
   endLine();
 }
 
@@ -1540,9 +2502,11 @@ static void handleCommand(String cmd) {
   if (low == "moved") { markMoved(true); return; }
   if (low == "notmoved") { markMoved(false); return; }
   if (low == "files") { cmdFiles(); return; }
+  if (low == "confirm") { cmdConfirm(); return; }
   if (low.startsWith("dump ")) { cmdDump(low.c_str() + 5); return; }
   if (low == "skip") {
     if (testOn && curDef && curDef->kind != cab::STEP_SUMMARY) {
+      skippedByHand[testStep] = true;
       stamp();
       out.println("Step skipped by hand.");
       endLine();
@@ -1551,11 +2515,19 @@ static void handleCommand(String cmd) {
     return;
   }
   if (testOn) {
-    out.println("The cabinet test is running: stop it first (stop), or skip a step (skip).");
+    out.printf("The %s test is running: stop it first (stop), or skip a step (skip).\n", talkTest ? "talk" : "cabinet");
     endLine();
     return;
   }
   if (low == "test") cmdTest();
+  else if (low == "talk") cmdTalk();
+  else if (low == "exact" || low.startsWith("exact ")) {
+    String rest = low.substring(5);
+    rest.trim();
+    int ch = rest.length() ? rest.toInt() : 4;
+    if (ch < 0 || ch > 125 || (ch == 0 && rest != "0")) { out.println("exact or exact <0-125>"); endLine(); }
+    else cmdExact((uint8_t)ch);
+  }
   else if (low == "i") cmdInfo();
   else if (low == "scan") cmdScan();
   else if (low == "watch") cmdWatch();
@@ -1599,6 +2571,7 @@ p{margin:0 0 10px}
 button{font:600 16px -apple-system,sans-serif;min-height:48px;border-radius:4px;border:1px solid var(--line);background:var(--panel);color:var(--ink);flex:1}
 button.on,.big{background:var(--acc);color:var(--bg);border-color:var(--acc)}
 .big{width:100%;min-height:60px;font-size:19px}
+#c-gate p{font-weight:600}
 .row{display:flex;gap:8px;margin-top:8px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:14px;margin-top:8px}
 .card h3{font:500 21px/1.25 Georgia,serif;margin:4px 0 6px}
@@ -1619,10 +2592,14 @@ a{color:var(--acc)}
 <h1>Blum radio check</h1>
 <div id="status">connecting ...</div>
 <section id="intro">
+<h2>Talk test</h2>
+<p>About 3 minutes. Before you start: close the flap, put the board within 1 m of the drive with its antenna in the open, keep the switch at hand, and set your phone's auto-lock to 5 minutes or more.</p>
+<p class="mut">The board listens to the switch on Blum's own addresses, asks the drive for acknowledgements with one-byte frames that carry no Blum command, then offers to send the switch's recorded close message. It sends that message only after you tap Send close. 8 flap moves, within Blum's limit of 10 per 10 minutes.</p>
+<p class="mut">The board tells you when to act: on this page with a beep, and on its LED (green: press the switch; yellow: push the front; white blinking: waiting for Send close). You should hear a beep when you tap Start; if not, check the silent switch.</p>
+<button id="b-talk" class="big">Start talk test</button>
 <h2>Cabinet test</h2>
-<p>About 5 minutes. Before you start: close the flap, put the board near the drive with its antenna in the open, hold the switch within 1 m of the board, and set your phone's auto-lock to 5 minutes or more.</p>
-<p class="mut">The board tells you when to act: on this page with a beep, and on its LED (green: press the switch; yellow: push the front). You should hear a beep when you tap Start; if not, check the silent switch. At most 10 flap moves, within Blum's limit of 10 per 10 minutes.</p>
-<button id="b-test" class="big">Start cabinet test</button>
+<p class="mut">The first test, about 5 minutes: listening only, on all of Blum's channels.</p>
+<div class="row"><button id="b-test">Start cabinet test</button></div>
 </section>
 <section id="card" class="card" hidden>
 <div id="c-step" class="mut"></div>
@@ -1631,6 +2608,7 @@ a{color:var(--acc)}
 <p id="c-instr"></p>
 <div id="c-count" class="count"></div>
 <p id="c-wifi" class="mut" hidden>The board's Wi-Fi is off on purpose. Keep following the countdown; the page reconnects by itself.</p>
+<div id="c-gate" hidden><button id="b-send" class="big">Send close</button></div>
 <div class="row" id="c-moved"><button id="b-moved">The flap moved</button><button id="b-still">It did not move</button></div>
 <div class="row"><button id="b-skip">Skip this step</button><button id="b-end">Stop the test</button></div>
 </section>
@@ -1649,6 +2627,8 @@ a{color:var(--acc)}
 <button data-c="sniff" data-m="sniff4">Sniff ch 4</button>
 <button data-c="sniff all" data-m="sniffall">Sniff 4 / 10 / 52</button>
 <button data-c="sniff 52" data-m="sniff52">Sniff ch 52</button>
+<button data-c="exact" data-m="exact4">Blum addresses ch 4</button>
+<button data-c="exact 52" data-m="exact52">Blum addresses ch 52</button>
 <button data-c="stop">Stop</button>
 <button data-c="i">Module info</button>
 <button data-c="any">All addresses on/off</button>
@@ -1680,19 +2660,23 @@ function render(){
   const el=Date.now()-recv;
   $('c-step').textContent='Step '+T.n+' of '+T.of+' · '+Math.max(0,Math.ceil((T.left-el)/1000))+' s left';
   $('c-title').textContent=T.title;$('c-cfg').textContent=T.cfg;$('c-instr').textContent=T.instr;
-  $('c-wifi').hidden=!(T.wifiOff&&!ok);$('c-moved').hidden=!T.pl.length;
+  $('c-wifi').hidden=!(T.wifiOff&&!ok);$('c-moved').hidden=!T.mv;$('c-gate').hidden=!T.gate;
+  if(T.gate&&!fired.has('g'+T.n)){fired.add('g'+T.n);beep();if(navigator.vibrate)navigator.vibrate(400);}
   let now=null,next=null;
   for(const p of T.pl){const x=p.d-el;if(x<=0&&x>-2500)now=p;else if(x>0&&(!next||x<next.d-el))next=p;}
   const pr=$('press');
-  if(now){pr.textContent=now.t;pr.className=now.k?'front':'';pr.hidden=false;if(!fired.has(now.id)){fired.add(now.id);beep();if(navigator.vibrate)navigator.vibrate(400);}}
+  if(now){pr.textContent=now.t;pr.className=now.k==1?'front':'';pr.hidden=false;if(!fired.has(now.id)){fired.add(now.id);beep();if(navigator.vibrate)navigator.vibrate(400);}}
   else pr.hidden=true;
-  $('c-count').textContent=next?'In '+Math.ceil((next.d-el)/1000)+' s: '+next.t:(T.pl.length?'No more presses in this step':'Nothing to press');
+  $('c-count').textContent=next?'In '+Math.ceil((next.d-el)/1000)+' s: '+next.t:(T.cnt!==undefined?T.cnt:(T.pl.length?'No more presses in this step':'Nothing to press'));
 }
 function bars(){get('/scan').then(t=>{const v=t.trim().split(',').map(Number);if(v.length<126)return;const m=Math.max(1,...v);
   const b=$('bars');b.replaceChildren(...v.map((x,i)=>{const d=document.createElement('div');d.style.height=(x/m*100)+'%';if(i===4||i===10||i===52)d.className='b';d.title='ch '+i+': '+x;return d;}));}).catch(()=>{});}
 function files(){get('/files').then(t=>{const f=$('files');f.replaceChildren();for(const line of t.trim().split('\n').filter(Boolean)){const [n,sz]=line.split(' ');const d=document.createElement('div');const a=document.createElement('a');a.href='/file?n='+encodeURIComponent(n);a.textContent=n;d.append(a,' '+Math.round(sz/1024*10)/10+' KB');f.append(d);}if(!f.children.length)f.textContent='none';}).catch(()=>{});}
 document.querySelectorAll('button[data-c]').forEach(b=>b.addEventListener('click',()=>cmd(b.dataset.c)));
-$('b-test').addEventListener('click',()=>{try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume();beep();}catch(e){}cmd('test');});
+function start(c){try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume();beep();}catch(e){}cmd(c);}
+$('b-test').addEventListener('click',()=>start('test'));
+$('b-talk').addEventListener('click',()=>start('talk'));
+$('b-send').addEventListener('click',()=>cmd('confirm'));
 $('b-moved').addEventListener('click',()=>cmd('moved'));
 $('b-still').addEventListener('click',()=>cmd('notmoved'));
 $('b-skip').addEventListener('click',()=>cmd('skip'));
@@ -1725,6 +2709,7 @@ static const char *modeName() {
     case LISTEN:
       if (listenHop) return "sniffall";
       return listenCh == 4 ? "sniff4" : (listenCh == 52 ? "sniff52" : "sniff");
+    case EXACT: return exactCh == 4 ? "exact4" : (exactCh == 52 ? "exact52" : "exact");
     default: return "idle";
   }
 }
@@ -1744,7 +2729,7 @@ static void handleRoot() { server.send(200, "text/html", PAGE_HTML); }
 
 static void handleStatus() {
   char what[96];
-  if (testOn) snprintf(what, sizeof what, "cabinet test, step %d", testStep + 1);
+  if (testOn) snprintf(what, sizeof what, "%s test, step %d", talkTest ? "talk" : "cabinet", testStep + 1);
   else switch (mode) {
     case SCAN: snprintf(what, sizeof what, "scanning, sweep %d of %d", scanSweep, scanTarget); break;
     case WATCH: snprintf(what, sizeof what, "watching ch 4/10/52, %lu bursts", (unsigned long)watchEvents); break;
@@ -1752,6 +2737,7 @@ static void handleStatus() {
       if (listenHop) snprintf(what, sizeof what, "sniffing ch 4/10/52, %lu frames", (unsigned long)listenFrames);
       else snprintf(what, sizeof what, "sniffing ch %u, %lu frames", listenCh, (unsigned long)listenFrames);
       break;
+    case EXACT: snprintf(what, sizeof what, "Blum addresses on ch %u, %lu frames", exactCh, (unsigned long)exactFrames); break;
     default: snprintf(what, sizeof what, "idle"); break;
   }
   char rec[40];
@@ -1772,26 +2758,44 @@ static void handleStatus() {
   if (testOn && curDef) {
     long t = (long)(millis() - stepStartMs);
     char cfg[64] = "";
+    bool replay = curDef->kind == cab::STEP_REPLAY;
     if (curDef->kind == cab::STEP_LISTEN || (curDef->kind == cab::STEP_QUIET && mode == LISTEN)) {
       if (listenHop) snprintf(cfg, sizeof cfg, "Listening on channels 4, 10 and 52 at %s", listen2M ? "2 Mbps" : "1 Mbps");
       else snprintf(cfg, sizeof cfg, "Listening on channel %u at %s", listenCh, listen2M ? "2 Mbps" : "1 Mbps");
     } else if (curDef->kind == cab::STEP_QUIET) {
       snprintf(cfg, sizeof cfg, "Scanning all channels");
+    } else if (mode == EXACT) {
+      snprintf(cfg, sizeof cfg, "Listening on channel %u to Blum's own addresses", exactCh);
+    } else if (curDef->kind == cab::STEP_PROBE) {
+      snprintf(cfg, sizeof cfg, "Sending one-byte frames on channels 4, 52 and 10");
     }
+    bool mv = curDef->kind == cab::STEP_PROBE || (replay ? rState == R_ASK : curDef->nPrompts > 0);
     s += "\"on\":1,\"done\":0,\"n\":";
     s += String(testStep + 1);
     s += ",\"of\":";
-    s += String(S_COUNT - 1);
+    s += String(stepCount - 1);
     s += ",\"title\":";
     jsonStr(s, curDef->title);
     s += ",\"cfg\":";
     jsonStr(s, cfg);
     s += ",\"instr\":";
-    jsonStr(s, curDef->instruction);
+    jsonStr(s, replay ? replayInstruction() : curDef->instruction);
     s += ",\"left\":";
-    s += String((long)curDef->seconds * 1000 - t);
+    s += String(replay ? replayLeftMs() : (long)curDef->seconds * 1000 - t);
     s += ",\"wifiOff\":";
     s += curDef->wifiOff ? "1" : "0";
+    s += ",\"gate\":";
+    s += gateOpen() ? "1" : "0";
+    if (replay) {
+      s += ",\"cnt\":";
+      const char *cnt = "";
+      if (rState == R_OPEN) cnt = "Next, the board asks you before it sends anything";
+      else if (rState == R_GATE) cnt = "Waiting for you";
+      else if (rState == R_ASK) cnt = "Tap one of the two buttons";
+      jsonStr(s, cnt);
+    }
+    s += ",\"mv\":";
+    s += mv ? "1" : "0";
     s += ",\"pl\":[";
     for (int i = 0; i < curDef->nPrompts; i++) {
       if (i) s += ',';
@@ -1974,6 +2978,7 @@ static void wifiStop() {
 // ---------- LED and button ----------
 
 // green: press the switch now (blinking: in a moment)   yellow: push the front
+// white blinking: waiting for Send close (talk test)
 // red blink: no module    white flash: frame or signal    purple flash: mark
 // blue blink: listening or watching    cyan: scanning    green blip: idle
 static void setLed(uint8_t r, uint8_t g, uint8_t b) {
@@ -2007,15 +3012,17 @@ static void updateLed(uint32_t now) {
   uint8_t pr = kind == cab::PROMPT_FRONT ? 90 : 0, pg = kind == cab::PROMPT_FRONT ? 60 : 90;
   if (ps == 1) setLed(pr, pg, 0);
   else if (ps == 2) setLed((now / 250) % 2 ? pr / 6 : 0, (now / 250) % 2 ? pg / 6 : 0, 0);
+  else if (gateOpen()) setLed((now / 500) % 2 ? 50 : 0, (now / 500) % 2 ? 50 : 0, (now / 500) % 2 ? 50 : 0);
   else if (now < flashFrameUntil) setLed(60, 60, 60);
   else if (now < flashMarkUntil) setLed(50, 0, 50);
   else if (!okA) setLed((now / 500) % 2 ? 40 : 0, 0, 0);
   else if (mode == SCAN) setLed(0, 30, 30);
-  else if (mode == WATCH || mode == LISTEN) setLed(0, 0, (now / 400) % 2 ? 40 : 4);
+  else if (mode == WATCH || mode == LISTEN || mode == EXACT) setLed(0, 0, (now / 400) % 2 ? 40 : 4);
   else setLed(0, (now % 2000) < 80 ? 40 : 0, 0);
 }
 
-// Short press: a mark. Held for 2 s: start the cabinet test, or stop it.
+// Short press: a mark, or Send close while the talk test waits for it.
+// Held for 2 s: start the talk test, or stop the running test.
 static void readButton(uint32_t now) {
   static bool lastRaw = false, pressed = false, longDone = false;
   static uint32_t changedMs = 0, pressedAt = 0;
@@ -2024,12 +3031,16 @@ static void readButton(uint32_t now) {
   if (raw != pressed && now - changedMs >= 30) {
     pressed = raw;
     if (pressed) { pressedAt = now; longDone = false; }
-    else if (!longDone) addMark("button");
+    else if (!longDone) {
+      // Send close only for a press that began while the board was asking.
+      if (gateOpen() && (int32_t)(pressedAt - rStateMs) >= 0) cmdConfirm();
+      else addMark("button");
+    }
   }
   if (pressed && !longDone && now - pressedAt >= 2000) {
     longDone = true;
     if (testOn) cmdStop();
-    else cmdTest();
+    else cmdTalk();
   }
 }
 
@@ -2081,7 +3092,7 @@ void setup() {
   wifiStart();
   cmdInfo();
   printHelp();
-  out.println("Cabinet test: tap Start on the page, type test, or hold BOOT for 2 s.");
+  out.println("Talk test: tap Start on the page, type talk, or hold BOOT for 2 s. Cabinet test: the page or test.");
   endLine();
 }
 
@@ -2098,6 +3109,7 @@ void loop() {
     case SCAN: scanStep(); break;
     case WATCH: watchStep(); break;
     case LISTEN: listenStep(); break;
+    case EXACT: exactStep(); break;
     default: delay(2); break;
   }
   uint32_t now = millis();

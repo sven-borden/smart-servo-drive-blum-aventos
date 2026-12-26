@@ -1,10 +1,33 @@
-// Computer-side test of esb.h (the sniffer's frame decoder) and cabinet.h
-// (the cabinet test's bookkeeping).
+// Computer-side test of esb.h (the sniffer's frame decoder), cabinet.h (the
+// cabinet test's bookkeeping) and talk.h (the talk test's decoder and replay).
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include "../cabinet.h"
 #include "../esb.h"
+#include "../talk.h"
+
+// A frame as exact listening captures it: the `width` bytes after the address.
+static void exactCapture(const uint8_t addr[5], const uint8_t* pl, int len, int pid, int width, uint8_t* raw) {
+  uint8_t air[48];
+  esb::encode(air, sizeof air, 0, addr, 5, pl, len, pid, false);
+  std::memcpy(raw, air + 5, width);
+}
+
+static talk::Heard heardFrame(uint32_t ms, uint8_t ch, const uint8_t* pl, int len, bool closePress, int step) {
+  talk::Heard h;
+  std::memset(&h, 0, sizeof h);
+  uint8_t addr[5], raw[32];
+  talk::addrFromId(talk::LINK_ID, 1, addr);
+  exactCapture(addr, pl, len, 1, talk::WIDTH, raw);
+  talk::decodeExact(addr, raw, talk::WIDTH, h);
+  h.ms = ms;
+  h.ch = ch;
+  h.closePress = closePress;
+  h.prompt = 0;
+  h.step = (int8_t)step;
+  return h;
+}
 
 static int failures = 0;
 #define CHECK(c) do { if (!(c)) { std::fprintf(stderr, "%s:%d: CHECK(%s) failed\n", __FILE__, __LINE__, #c); failures++; } } while (0)
@@ -141,7 +164,90 @@ int main() {
     CHECK(cab::bestChannel(s, detector, 2, 0) == 2);         // only the detector points at ch 52
   }
 
+  // talk.h: addresses, as recorded at the cabinet on 2026-12-26 (r007.log).
+  {
+    uint8_t a[5], reg[5], extra[5];
+    talk::addrFromId(talk::LINK_ID, 1, a);
+    const uint8_t link01[5] = {0xDD, 0x51, 0xA7, 0xF3, 0x01};
+    CHECK(std::memcmp(a, link01, 5) == 0);
+    talk::toRegister(a, reg);
+    CHECK(reg[0] == 0x01 && reg[4] == 0xDD);
+    talk::addrFromId(talk::SWITCH_ID, 1, extra);
+    talk::pipeAddr(extra, 0, a);
+    CHECK(a[0] == 0xDD && a[1] == 0x92 && a[2] == 0xDC && a[3] == 0xF4 && a[4] == 0x01);
+    talk::pipeAddr(extra, 3, a);
+    CHECK(std::memcmp(a, link01, 4) == 0 && a[4] == 0x00);
+    talk::pipeAddr(extra, 5, a);
+    CHECK(a[4] == 0x04);
+  }
+
+  // talk.h: exact decoding of the recorded frames at the capture width.
+  {
+    uint8_t link[5], raw[32];
+    talk::addrFromId(talk::LINK_ID, 1, link);
+    const uint8_t s7[7] = {0xF4, 0xDC, 0x92, 0x0A, 0x02, 0x7E, 0x00};
+    const uint8_t s14[14] = {0xF4, 0xDC, 0x92, 0x0B, 0x02, 0xE9, 0x00, 0x8C, 0x00, 0xFC, 0x0B, 0x48, 0x10, 0x00};
+    talk::Heard h;
+    exactCapture(link, s7, 7, 1, talk::WIDTH, raw);
+    CHECK(talk::decodeExact(link, raw, talk::WIDTH, h) == talk::WHOLE);
+    CHECK(h.full && h.len == 7 && h.n == 7 && h.pid == 1 && !h.noAck && std::memcmp(h.payload, s7, 7) == 0);
+    CHECK(talk::kindOf(h) == talk::K_SWITCH && talk::switchType(h) == 0x0A);
+    exactCapture(link, s14, 14, 2, talk::WIDTH, raw);
+    CHECK(talk::decodeExact(link, raw, talk::WIDTH, h) == talk::WHOLE);
+    CHECK(h.len == 14 && h.pid == 2 && std::memcmp(h.payload, s14, 14) == 0 && talk::switchType(h) == 0x0B);
+    // 18 bytes is the least that holds the 14-byte frame whole.
+    exactCapture(link, s14, 14, 2, 17, raw);
+    CHECK(talk::decodeExact(link, raw, 17, h) == talk::CUT);
+    exactCapture(link, s14, 14, 2, 11, raw);
+    CHECK(talk::decodeExact(link, raw, 11, h) == talk::CUT && h.n == 9 && !h.full && h.len == 14);
+    CHECK(std::memcmp(h.payload, s14, 9) == 0 && talk::switchType(h) == 0x0B);
+    exactCapture(link, nullptr, 0, 2, talk::WIDTH, raw);   // the drive's empty acknowledgement
+    CHECK(talk::decodeExact(link, raw, talk::WIDTH, h) == talk::WHOLE && h.len == 0 && talk::kindOf(h) == talk::K_EMPTY);
+    exactCapture(link, s7, 7, 1, talk::WIDTH, raw);
+    raw[3] ^= 0x10;                                        // one bit off: the CRC catches it
+    CHECK(talk::decodeExact(link, raw, talk::WIDTH, h) == talk::NOT_A_FRAME);
+    const uint8_t drive[13] = {0xFC, 0x72, 0x42, 0x00, 0x01, 0x26, 0x00, 0x91, 0xDD, 0xCE, 0xAB, 0xBA, 0x01};
+    exactCapture(link, drive, 13, 0, talk::WIDTH, raw);
+    CHECK(talk::decodeExact(link, raw, talk::WIDTH, h) == talk::WHOLE && talk::kindOf(h) == talk::K_DRIVE &&
+          talk::switchType(h) == -1);
+  }
+
+  // talk.h: which recorded frames the replay sends.
+  {
+    const uint8_t o7[7] = {0xF4, 0xDC, 0x92, 0x0A, 0x02, 0x7E, 0x00};
+    const uint8_t o14[14] = {0xF4, 0xDC, 0x92, 0x0B, 0x02, 0xE9, 0x00, 0x8C, 0x00, 0xFC, 0x0B, 0x48, 0x10, 0x00};
+    const uint8_t c7[7] = {0xF4, 0xDC, 0x92, 0x0A, 0x02, 0x52, 0x00};
+    const uint8_t c14[14] = {0xF4, 0xDC, 0x92, 0x0B, 0x02, 0x8A, 0x00, 0x8C, 0x00, 0xFC, 0x0B, 0x48, 0x01, 0x00};
+    talk::Heard hs[8];
+    int n = 0;
+    hs[n++] = heardFrame(1000, 4, o7, 7, false, 1);
+    hs[n++] = heardFrame(1092, 4, o14, 14, false, 1);
+    CHECK(!talk::planReplay(hs, n).ok);                 // only an open press: nothing to replay
+    hs[n++] = heardFrame(15000, 4, c7, 7, true, 1);
+    hs[n++] = heardFrame(15000, 4, nullptr, 0, true, 1);
+    hs[n++] = heardFrame(15090, 4, c14, 14, true, 1);
+    talk::Replay r = talk::planReplay(hs, n);
+    CHECK(r.ok && r.withShort && r.ch == 4 && r.gapMs == 90 && r.fromStep == 1);
+    CHECK(r.shortLen == 7 && std::memcmp(r.shortP, c7, 7) == 0 && r.longLen == 14 && std::memcmp(r.longP, c14, 14) == 0);
+    CHECK(r.addr[0] == 0xDD && r.addr[4] == 0x01);
+    // A later close press on channel 52 whose 7-byte frame was heard on
+    // another channel only: its 14-byte frame goes alone... unless an earlier
+    // pair exists, which wins.
+    hs[n++] = heardFrame(40000, 52, c7, 7, true, 2);
+    hs[n - 1].ch = 4;
+    hs[n++] = heardFrame(40080, 52, c14, 14, true, 2);
+    r = talk::planReplay(hs, n);
+    CHECK(r.ok && r.withShort && r.ch == 4 && r.fromStep == 1);
+    talk::Heard alone[1] = {heardFrame(5000, 52, c14, 14, true, 3)};
+    r = talk::planReplay(alone, 1);
+    CHECK(r.ok && !r.withShort && r.ch == 52 && r.longLen == 14);
+    alone[0].full = false;                               // a cut frame is never replayed
+    CHECK(!talk::planReplay(alone, 1).ok);
+    talk::Heard gap[2] = {heardFrame(0, 4, c7, 7, true, 1), heardFrame(5, 4, c14, 14, true, 1)};
+    CHECK(talk::planReplay(gap, 2).gapMs == 20);         // gaps are kept between 20 and 200 ms
+  }
+
   if (failures) { std::fprintf(stderr, "%d failure(s)\n", failures); return 1; }
-  std::puts("esb and cabinet: passed");
+  std::puts("esb, cabinet and talk: passed");
   return 0;
 }

@@ -1,19 +1,24 @@
-# nrf24_check: does the nRF24L01 work, and does it hear Blum?
+# nrf24_check: does the nRF24L01 work, does it hear Blum, can it talk to it?
 
 Stage 1 radio test. It runs on the MuseLab nanoESP32-C6 with the nRF24L01 wired as in `docs/stage1-wiring.html`: CE GPIO1, CSN GPIO7, SCK GPIO10, MOSI GPIO0, MISO GPIO11, all on the board's right header. An optional second module for `self`: CE GPIO22, CSN GPIO23, same SPI wires. Plug USB into the port marked ESP32C6, not CH343.
 
-Its main job is the **cabinet test**: a guided run of about 4 minutes at the Blum cabinet, driven from a phone, that records enough to tell afterwards why it heard what it heard, without going back.
+It runs two guided tests at the Blum cabinet, driven from a phone, that record enough to tell afterwards what happened, without going back:
+
+- the **cabinet test** (about 5 minutes, listening only): does it hear Blum at all? Done on 26.12.2026: yes.
+- the **talk test** (about 3 minutes): listens to Blum's own addresses, asks the drive for acknowledgements, then replays the switch's "close" once you confirm.
 
 ## Status (2026-12-26)
 
 | What | How it was checked |
 |---|---|
 | ESB frame decoder (`esb.h`) and test bookkeeping (`cabinet.h`) | `test/run.sh`: CRC check value, every bit offset, the pipe 1 path, 0 false Blum frames in 200 000 random captures |
+| Talk test decoder and replay choice (`talk.h`) | `test/run.sh`: the frames recorded on 26.12.2026 decode whole at 18 bytes and are cut at 17; one wrong bit fails the CRC; which recorded frames a replay sends |
 | Whole sketch, ten cabinet situations | `test/run.sh` runs the sketch against a simulated radio: no Blum; bursty background from other devices (must not count as Blum); Blum on ch 4 at 1 Mbps; Blum on ch 52 at 2 Mbps; a signal the decoder cannot read; no module; a clone that refuses the 2-byte address; a module that drops out mid-test; a drive that transmits on a push; manual commands. Each gives the expected verdict |
+| Whole sketch, ten talk situations | Blum's switch as recorded (frames and the drive's acknowledgements, channels 4 and 52) against a drive that: acknowledges and obeys a replay; acknowledges but ignores it (rolling code); never acknowledges (clone fault) but obeys; with no switch heard; with no confirmation; with steps skipped; with a confirmation typed too early; with BOOT held across the question; with a module that stops mid-send; with no module. Nothing that can move the flap is ever sent before the confirmation |
 | Phone page | Checked in a browser against a stand-in server: step card, countdown, full-screen prompt, summary; no script errors |
 | Earlier version on the board | 2026-12-26, ffb21f8: module A answers; Wi-Fi page works on the owner's phone; `watch` quiet with no Blum near; `sniff` on ch 4 gets 374 raw captures in 8 s, so this clone accepts the 2-byte listening address |
-| This version on the board | See the latest commit message |
-| A real Blum frame | Not yet: that is what the cabinet test is for |
+| Cabinet test at the cabinet | 26.12.2026 (r007): 7 Blum frames, all to `DD 51 A7 F3 01`, channels 4 and 52, 1 Mbps |
+| Talk test on the board | See the latest commit message |
 
 ## Build
 
@@ -26,6 +31,38 @@ arduino-cli upload -p <port> firmware/nrf24_check
 arduino-cli monitor -p <port> -c baudrate=115200
 firmware/nrf24_check/test/run.sh        # computer-side tests, about 1 minute
 ```
+
+## The talk test
+
+The cabinet test (26.12.2026) heard the switch: 7 frames, all to `DD 51 A7 F3 01`, on channels 4 and 52 at 1 Mbps. The talk test is the next step: can this board talk to the drive? About 3 minutes, 8 flap moves.
+
+### At the cabinet
+
+1. Close the flap. Board within 1 m of the drive, antenna in the open. Switch at hand.
+2. Join `blum-radio` on the phone, open `http://192.168.4.1`, set auto-lock to 5 minutes or more.
+3. Tap **Start talk test** (or hold BOOT for 2 s). Follow the card, as in the cabinet test.
+4. In the last step the board asks before it sends anything that can move the flap: tap **Send close** only if the flap is open and nothing is in its way. A short press on BOOT that starts while the board asks does the same. No answer in 90 s: nothing is sent.
+5. Screenshot the summary; send it with `rNNN.log` and `cNNN.bin`.
+
+### The steps
+
+| Step | Time | You do | What it finds out |
+|---|---|---|---|
+| 1 Check | 3 s | Nothing | As in the cabinet test |
+| 2 Channel 4 | 34 s | Open, then close with the switch | Every frame and every acknowledgement on Blum's addresses, whole and CRC-checked |
+| 3 Channel 52 | 34 s | Open, then close | The same on channel 52 |
+| 4 Front push | 34 s | Push the front, then close with the switch | Whether anything is sent on Blum's addresses after a push |
+| 5 Acknowledgements | 12 s | Nothing, keep clear | Whether the drive acknowledges this module: one-byte frames (no Blum command) to five addresses, 4 rounds, low and high power |
+| 6 Replay "close" | about 40 s | Open with the switch, then tap Send close, then say whether the flap closed | Whether the drive acts on a recorded close press |
+| Summary | | Read | One line per question |
+
+### How it listens and sends
+
+- **Exact listening.** The chip matches whole 5-byte addresses: pipes 1-5 are `DD 51 A7 F3` + `01`, `02`, `00`, `03`, `04`, pipe 0 one more address per step (`DD 92 DC F4 01`, `DD 48 0B FC 01` or `02`). Its own CRC and auto-acknowledge are off, so the board never answers anything; the CRC-16 is checked in software. Each capture is 18 bytes: enough for the switch's 14-byte frame, and short enough that the chip listens again before the drive's acknowledgement, 130 µs after each frame.
+- **Acknowledgement check.** Sent the way Blum's devices send: dynamic payload length, CRC-16, auto-acknowledge with 5 retransmissions 1.25 ms apart. Each frame goes again, cycling channels 4, 52 and 10, until acknowledged or 120 ms have passed. The addresses after the first are guesses from Port-Net's address scheme (`DD` + an ID lowest byte first + a pipe number).
+- **Replay.** The newest close press recorded whole: its 7-byte frame, then after the gap the switch left (20-200 ms) its 14-byte frame. Each frame is handed to the chip once per channel at most, the recorded channel first; other channels only if the drive acknowledged step 5 and this frame got no acknowledgement. A frame the chip hands over again would be a new message to the drive.
+- **A module that stops mid-send** (a supply dip at full power) cannot hang the board: sends have their own 25 ms deadline instead of RF24's `write()`, which in RF24 1.6.2 can wait forever.
+- **Not known yet**: whether byte 5 of the switch's frames (it changes at every frame) is a rolling code. Step 6 answers that for this drive.
 
 ## The cabinet test
 
@@ -44,7 +81,7 @@ firmware/nrf24_check/test/run.sh        # computer-side tests, about 1 minute
 5. After each press, tap **The flap moved** or **It did not move**. This tells the summary whether the switch did its job.
 6. At the end the page shows the summary. Screenshot it and send it, with `rNNN.log` and `cNNN.bin` from the Recordings list if you can. If not, bring the board home: I can read both over USB (`dump`).
 
-No phone? Hold the BOOT button for 2 s to start the test, and follow the LED.
+No phone? Type `test` in the serial monitor and follow the LED. (Holding BOOT for 2 s now starts the talk test.)
 
 ### The steps
 
@@ -64,7 +101,7 @@ At most 10 flap moves, which is Blum's limit for the drive (10 moves in 10 minut
 ### What the board records
 
 - `rNNN.log`: every line, as text. Each step ends with its result per channel and press, and a timeline of the power detector, one character per 250 ms, with the prompts marked.
-- `cNNN.bin`: the raw captures of the radio (40 bytes each: time, channel, data rate, pipe, detector, step, 32 raw bytes), from 1 s before to 6 s after each prompt and for the first 10 s of the quiet step. The rest is mostly noise (the listening mode catches about 240 a second) and would fill the flash. It downloads from the page as hex text. If Blum turns out to use a frame format the decoder does not expect, these captures can be decoded again on a computer.
+- `cNNN.bin`: the raw captures of the radio (40 bytes each: time, channel, data rate, pipe, detector, step, 32 raw bytes; steps 11-16 are the talk test, whose exact captures show as pipe `x0`-`x5` with the 18 bytes after the address), from 1 s before to 6 s after each prompt and for the first 10 s of the quiet step. The rest is mostly noise (the listening mode catches about 240 a second) and would fill the flash. It downloads from the page as hex text. If Blum turns out to use a frame format the decoder does not expect, these captures can be decoded again on a computer.
 - Both survive a power cut; one pair per power-up; about 1.9 MB of flash in all (the page shows what is left; **Delete all recordings** frees it). A test needs about 1 MB for its raw captures: at its start the board deletes older `cNNN.bin` files, oldest first, until there is room. Text logs are kept.
 
 ### How the summary decides
@@ -78,9 +115,10 @@ At most 10 flap moves, which is Blum's limit for the drive (10 moves in 10 minut
 |---|---|
 | Green, steady | Press the switch now (blinking: in a moment) |
 | Yellow, steady | Push the front now (blinking: in a moment) |
+| White, slow blinking | Talk test: waiting for Send close |
 | Green blip every 2 s | Idle, module answers |
 | Red blinking | Module A does not answer |
-| Blue blinking | Listening or watching |
+| Blue blinking | Listening (sniff, exact) or watching |
 | Cyan | Scanning |
 | White flash | A frame (sniff) or a signal (watch) |
 | Purple flash | Mark |
@@ -91,17 +129,20 @@ From the page (Manual tools), or typed in the serial monitor at 115200 baud.
 
 | Command | What it does | Sends? |
 |---|---|---|
-| `test` | The cabinet test. Holding BOOT for 2 s does the same; holding it again stops it. | No |
-| `skip` | Ends the current step of the test and goes on. | No |
+| `talk` | The talk test. Holding BOOT for 2 s does the same; holding it again stops it. | Yes: one-byte frames to the drive in step 5; the recorded close in step 6, only after `confirm` |
+| `confirm` | In the talk test's last step, while the board asks: send the recorded close. The page's Send close button, or a short BOOT press begun while it asks. | Yes |
+| `test` | The cabinet test. | No |
+| `skip` | Ends the current step of the test and goes on. Skipping the replay step sends nothing. | No |
 | `i` | Asks both modules for their registers. Runs at start-up too. | No |
 | `scan` | Carrier detect over channels 0–125, 100 sweeps, about 11 s. | No |
 | `watch` | Learns the background for 5 s, then hops over channels 4, 10, 52 and prints a line for each burst above it. Catches long transmissions; single short frames only sometimes. | No |
 | `sniff` | Listens on channel 4 and prints every frame with a valid CRC whose address starts with `DD`. | No |
 | `sniff 52`, `sniff all`, `sniff all 2m` | Another channel; hopping over 4, 10 and 52; at 2 Mbps. | No |
-| `stop` | Ends the test, scan, watch or sniff. Enter alone does the same. | No |
+| `exact`, `exact 52` | Listens to Blum's own addresses only (`DD 51 A7 F3` + `01`/`02`/`00`/`03`/`04`, and `DD 92 DC F4 01`) on channel 4 or another, and prints each frame whole. Never answers. | No |
+| `stop` | Ends the test, scan, watch, sniff or exact listening. Enter alone does the same. | No |
 | `any` | Manual sniff also prints frames with other addresses. | No |
 | `self` | Needs a second module (CE GPIO22, CSN GPIO23). Each module in turn sends 8 test packets on channel 80 (2480 MHz) at the lowest power; the other reads the NO_ACK bit as it was on air. | Yes, ch 80 |
-| `m <note>` | Puts a mark in the log. A short press on BOOT too. | No |
+| `m <note>` | Puts a mark in the log. A short press on BOOT too (except while the talk test asks for Send close). | No |
 | `files` | Lists the recordings. | No |
 | `dump r004.log`, `dump c004.bin` | Prints a recording to the serial port only (the raw file as hex lines), so a computer can save it. | No |
 | `erase` | Deletes all recordings. | No |
