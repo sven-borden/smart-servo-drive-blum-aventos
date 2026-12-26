@@ -19,7 +19,7 @@ It runs two guided tests at the Blum cabinet, driven from a phone, that record e
 | Phone page | Checked in a browser against a stand-in server: step card, countdown, full-screen prompt, summary; no script errors |
 | Earlier version on the board | 2026-12-26, ffb21f8: module A answers; Wi-Fi page works on the owner's phone; `watch` quiet with no Blum near; `sniff` on ch 4 gets 374 raw captures in 8 s, so this clone accepts the 2-byte listening address |
 | Cabinet test at the cabinet | 26.12.2026 (r007): 7 Blum frames, all to `DD 51 A7 F3 01`, channels 4 and 52, 1 Mbps |
-| Talk test on the board | 26.12.2026 at home without Blum, befb1c9 then af13a2d: runs end to end, hears nothing, no acknowledgement, replay skipped (as expected without Blum). Sends ran into the deadline (6 of about 240, then 55 of 1920 with `txtest`); the register readings pointed to the way the board waited for a send's end, fixed since. See the latest commit message for the run of the fix |
+| Talk test on the board | 26.12.2026 at home without Blum, befb1c9 then af13a2d: runs end to end, hears nothing, no acknowledgement, replay skipped (as expected without Blum). Sends ran into the deadline (6 of about 240, then 55 of 1920 with `txtest`); the register readings pointed to the way the board waited for a send's end, fixed since. With the fix (c19b5fc): `txtest` 0 of 1440 frames failed the current way (the old way, run beside it, 9 of 480); the talk test ran with no module fault, all 20 probes complete. Acknowledgements and the replay can only be tested at the cabinet |
 
 ## Build
 
