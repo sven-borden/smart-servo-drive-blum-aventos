@@ -2,7 +2,8 @@
 // the cabinet test concludes in each situation it was built for: no Blum at
 // all, Blum on channel 4 at 1 Mbps, Blum on channel 52 at 2 Mbps, a signal the
 // decoder cannot read, a missing module, a clone that refuses the 2-byte
-// address, a module that drops out, and a drive that transmits on a push.
+// address, a module that drops out, a drive that transmits on a push, and
+// bursty background that must not be taken for Blum.
 //
 // Each scenario runs in its own process, because the sketch keeps its state
 // in globals. Build and run: test/run.sh
@@ -21,15 +22,17 @@ std::map<std::string, std::vector<uint8_t>> flash;
 std::vector<Tx> air;
 std::vector<Burst> bursts;
 bool moduleA = true, twoByteOk = true;
-double noisePerSec = 15;
+double noisePerSec = 80;   // 240 captures/s in all, as on the board (2026-12-26)
 double rpdBurstsPerSec = 4;
 uint64_t corruptAtUs = 0;
 int wifiStarts = 0, wifiStops = 0;
 bool wifiUp = false;
 static uint32_t seed = 12345;
-uint32_t rnd() {
-  seed = seed * 1664525u + 1013904223u;
-  return seed >> 8;
+uint32_t rnd() {   // xorshift32: no short cycles in the low bits
+  seed ^= seed << 13;
+  seed ^= seed >> 17;
+  seed ^= seed << 5;
+  return seed;
 }
 void onPinWrite(uint8_t pin, uint8_t level) { RF24::pinChanged(pin, level); }
 }  // namespace sim
@@ -68,8 +71,14 @@ static void addFrame(const Behaviour& b, uint64_t at, const uint8_t* payload, in
 
 // A press: wake and move frames from the switch, each acknowledged.
 static void press(const Behaviour& b, uint64_t at) {
-  if (b.burstsOnly) {   // a transmitter the decoder cannot read: 30 bursts of 1 ms over 3 s
-    for (int i = 0; i < 30; i++) sim::bursts.push_back({at + i * 100000ULL, at + i * 100000ULL + 1000, b.ch});
+  if (b.burstsOnly) {   // a transmitter the decoder cannot read, busy for 3 s: 1 ms on, 4 ms off
+    sim::Burst burst;
+    burst.startUs = at;
+    burst.endUs = at + 3000000;
+    burst.ch = b.ch;
+    burst.periodUs = 5000;
+    burst.onUs = 1000;
+    sim::bursts.push_back(burst);
     return;
   }
   if (!b.frames) return;
@@ -135,6 +144,31 @@ static bool jsonLooksValid(const std::string& j) {
   return depth == 0 && !inStr && !j.empty() && j.front() == '{';
 }
 
+// Bursty background like the board's first run at home: now and then a
+// fraction of a second of dense traffic on one of Blum's channels.
+static void addInterference(double seconds) {
+  for (int c = 0; c < cab::NCH; c++) {
+    uint64_t t = 0;
+    while (t < seconds * 1e6) {
+      t += 2000000 + sim::rnd() % 12000000;   // every 2-14 s
+      sim::Burst burst;
+      burst.startUs = t;
+      burst.endUs = t + 200000 + sim::rnd() % 600000;
+      burst.ch = cab::CHANNELS[c];
+      burst.periodUs = 2000;
+      burst.onUs = 1000;
+      sim::bursts.push_back(burst);
+    }
+  }
+}
+
+static size_t rawRecords(int step) {
+  const auto& v = sim::flash["/c001.bin"];
+  size_t n = 0;
+  for (size_t i = 0; i + 40 <= v.size(); i += 40) n += v[i + 6] == step;
+  return n;
+}
+
 static void runTest(const Behaviour& b) {
   setup();
   runFor(1, b);
@@ -150,10 +184,12 @@ static void scenario(const char* name) {
     expect(testDone, "test finished");
     expect(has(summaryText, "Listening mode: works"), "listening mode works");
     expect(has(summaryText, "Module and wiring: OK"), "module OK");
-    expect(has(summaryText, "Blum frames: none, and no clear signal"), "no Blum verdict");
+    expect(has(summaryText, "Blum frames: none, and the power detector saw nothing consistent"), "no Blum verdict");
     expect(stepRan[S_2M] && stepRan[S_NOWIFI], "fallback steps ran");
     expect(sim::wifiStops == 1 && sim::wifiUp, "Wi-Fi went off once and came back");
-    expect(!logHas("other address"), "no false frame from noise");
+    expect(!logHas("Raw capture file is full"), "raw captures fit");
+    expect(rawRecords(5) > 0 && rawRecords(6) > 0 && rawRecords(7) > 0, "raw captures kept up to the last step");
+    expect(sim::flash["/c001.bin"].size() < 1024 * 1024, "raw file within 1 MB");
   } else if (n == "blum1m") {
     b.frames = true;
     setup();
@@ -194,9 +230,13 @@ static void scenario(const char* name) {
     b.burstsOnly = true;
     b.ch = 10;
     runTest(b);
-    expect(has(summaryText, "none decoded, but the detector saw a signal after the presses on channel 10"),
+    expect(has(summaryText, "none decoded, but the power detector saw something after most presses on channel 10."),
            "signal without frames on ch 10");
     expect(has(summaryText, "Wi-Fi off: no difference"), "Wi-Fi not blamed when the signal shows with it on too");
+  } else if (n == "bursty") {
+    addInterference(400);
+    runTest(b);
+    expect(has(summaryText, "saw nothing consistent"), "bursts are not taken for Blum");
   } else if (n == "nomodule") {
     sim::moduleA = false;
     runTest(b);
@@ -255,7 +295,8 @@ static void scenario(const char* name) {
 }
 
 int main(int argc, char** argv) {
-  const char* all[] = {"quiet", "blum1m", "blum2m52", "energy", "nomodule", "refuse2byte", "fault", "push", "manual"};
+  const char* all[] = {"quiet", "bursty", "blum1m", "blum2m52", "energy", "nomodule", "refuse2byte", "fault", "push",
+                       "manual"};
   std::vector<const char*> names;
   for (int i = 1; i < argc; i++) names.push_back(argv[i]);
   if (names.empty()) names.assign(std::begin(all), std::end(all));

@@ -74,7 +74,8 @@ static const int WIFI_FALLBACK_CHANNEL = 6;            // 2437 MHz, if channel 1
 static const uint32_t WIFI_OFF_AT_S = 6;               // Wi-Fi-off step: seconds of warning first
 
 static const size_t LOG_MAX_BYTES = 256 * 1024;   // one recording stops growing at this size
-static const size_t RAW_MAX_BYTES = 768 * 1024;   // one raw capture file stops growing at this size
+static const size_t RAW_MAX_BYTES = 1024 * 1024;  // one raw capture file stops growing at this size
+static const size_t RAW_TEST_BYTES = 1100 * 1024; // free flash the cabinet test wants for its raw captures
 static const size_t MIN_FREE_BYTES = 128 * 1024;  // a new recording needs this much free flash
 static const int SCAN_SWEEPS = 100;
 static const int ENV_SWEEPS = 50;                 // quiet step: surroundings scan, about 5 s
@@ -295,6 +296,29 @@ static bool rawOpen() {
     endLine();
   }
   return (bool)rawFile;
+}
+
+// Before the cabinet test: deletes raw files of earlier power-ups, oldest
+// first, until the test has room (text logs are kept), then gives this
+// power-up's raw file a fresh allowance. Returns the allowance in bytes.
+static size_t rawMakeRoom() {
+  if (!storageOk) return 0;
+  rawFlush();
+  for (unsigned no = 1; no < sessionNo; no++) {
+    if (LittleFS.totalBytes() - LittleFS.usedBytes() >= RAW_TEST_BYTES + MIN_FREE_BYTES) break;
+    char path[24];
+    rawPath(path, sizeof path, no);
+    if (!LittleFS.exists(path)) continue;
+    LittleFS.remove(path);
+    out.printf("Deleted %s, an older raw capture file, to make room.\n", path + 1);
+  }
+  size_t freeBytes = LittleFS.totalBytes() - LittleFS.usedBytes();
+  size_t allowance = freeBytes > MIN_FREE_BYTES ? freeBytes - MIN_FREE_BYTES : 0;
+  if (allowance > RAW_MAX_BYTES) allowance = RAW_MAX_BYTES;
+  rawFull = false;
+  if (rawFile) rawCap = rawBytes + allowance;
+  else rawTried = false;   // rawOpen() works out the same allowance
+  return allowance;
 }
 
 static void rawAppend(const uint8_t *raw, uint8_t ch, uint8_t pipe, bool rpd, uint8_t step) {
@@ -559,9 +583,9 @@ bool best2M = false;
 bool stepRan[S_COUNT], stepSkipped[S_COUNT];
 uint8_t energyMask[S_COUNT][cab::MAX_PROMPTS];    // channels with a clear signal after each prompt
 uint16_t framesNear[S_COUNT][cab::MAX_PROMPTS];   // frames of any address after each prompt
-// The detector over the whole test: all switch-press windows against all quiet
-// time, per channel. More data than one window, so weaker signals stand out.
-uint32_t aggNearEvents[cab::NCH], aggNearDwell[cab::NCH], aggBgEvents[cab::NCH], aggBgDwell[cab::NCH];
+// Switch presses per channel: how many were listened to, how many the detector saw.
+int switchPrompts[cab::NCH], switchSignals[cab::NCH];
+uint32_t quietListenMs = 0;   // when the quiet step started listening (raw captures kept for 10 s)
 uint32_t foundBlum = 0, foundBlumNear = 0, foundAcks = 0, foundNoAck = 0;
 uint32_t foundByRate[2], foundByCh[cab::NCH];
 uint8_t foundAddr[5];
@@ -655,7 +679,11 @@ static void noteBlumFrame(const esb::Frame &f, int c, bool near) {
 static void handleCapture(const uint8_t *raw, uint8_t pipe, bool rpd) {
   listenRaw++;
   if (testOn && pipe < 3) st.captures[pipe]++;
-  rawAppend(raw, listenCh, pipe, rpd, testOn ? (uint8_t)(testStep + 1) : 0);
+  // In the test, raw captures are kept around the prompts and for the first
+  // 10 s of quiet listening: the rest is noise and would fill the flash.
+  bool keep = !testOn || testPrompt() >= 0 ||
+              (curDef && curDef->kind == cab::STEP_QUIET && millis() - quietListenMs < 10000);
+  if (keep) rawAppend(raw, listenCh, pipe, rpd, testOn ? (uint8_t)(testStep + 1) : 0);
   esb::Frame f;
   bool ok;
   if (pipe == 1) {
@@ -668,13 +696,14 @@ static void handleCapture(const uint8_t *raw, uint8_t pipe, bool rpd) {
   }
   if (!ok) return;
   bool blum = f.addr[0] == 0xDD;
-  uint16_t seen = blum ? 0 : book.note(f.addr);
   int c = cab::channelIndex(listenCh);
   int p = testPrompt();
+  bool plain = !blum && cab::plainAddress(f.addr);
+  int slot = blum || plain ? -1 : book.note(f.addr, p >= 0 ? testStep * 2 + p : -1);
   cab::Win *w = testWin(c);
   if (w) {
     if (blum) w->blum++;
-    else if (seen >= 2) w->other++;   // a lone other address is usually noise (test/test.cpp)
+    else if (slot >= 0 && book.windows(slot) >= 2) w->other++;   // see cab::AddrBook
   }
   if (blum) noteBlumFrame(f, c, p >= 0);
   if (!blum && !sniffAny && !testOn) return;
@@ -693,7 +722,11 @@ static void handleCapture(const uint8_t *raw, uint8_t pipe, bool rpd) {
   } else if (blum && f.len == 0) {
     out.print("  <- empty acknowledge");
   }
-  if (!blum) out.printf("  <- other address, seen %u time%s", seen, seen == 1 ? " (noise makes one now and then)" : "s");
+  if (plain) out.print("  <- noise-like address, ignored");
+  else if (!blum)
+    out.printf("  <- other address, seen %u time%s, after %d different press%s%s", book.count[slot],
+               book.count[slot] == 1 ? "" : "s", book.windows(slot), book.windows(slot) == 1 ? "" : "es",
+               book.windows(slot) < 2 ? " (noise makes one now and then; it counts after two presses)" : "");
   if (p >= 0) out.printf("  [press %d]", p + 1);
   out.println();
   endLine();
@@ -872,10 +905,8 @@ static void testResetResults() {
   memset(stepSkipped, 0, sizeof stepSkipped);
   memset(energyMask, 0, sizeof energyMask);
   memset(framesNear, 0, sizeof framesNear);
-  memset(aggNearEvents, 0, sizeof aggNearEvents);
-  memset(aggNearDwell, 0, sizeof aggNearDwell);
-  memset(aggBgEvents, 0, sizeof aggBgEvents);
-  memset(aggBgDwell, 0, sizeof aggBgDwell);
+  memset(switchPrompts, 0, sizeof switchPrompts);
+  memset(switchSignals, 0, sizeof switchSignals);
   foundBlum = foundBlumNear = foundAcks = foundNoAck = 0;
   foundByRate[0] = foundByRate[1] = 0;
   foundHaveAddr = false;
@@ -912,7 +943,10 @@ static void runCheck() {
   modA->setDataRate(RF24_1MBPS);
   out.printf("Data rates: 2 Mbps %s, 250 kbps %s.\n", rate2ok ? "accepted" : "REFUSED", rate250 ? "accepted" : "refused");
   if (storageOk) {
-    out.printf("Flash: %u KB free; recording r%03u.\n", (unsigned)((LittleFS.totalBytes() - LittleFS.usedBytes()) / 1024), sessionNo);
+    size_t room = rawMakeRoom();
+    out.printf("Flash: %u KB free; recording r%03u; room for %u KB of raw captures%s\n",
+               (unsigned)((LittleFS.totalBytes() - LittleFS.usedBytes()) / 1024), sessionNo, (unsigned)(room / 1024),
+               room < 600 * 1024 ? ": NOT ENOUGH for the whole test. Delete recordings from the page first." : ".");
   } else {
     out.println("Flash: NOT AVAILABLE, nothing is recorded. Keep this page open and take screenshots.");
   }
@@ -959,6 +993,7 @@ static void testScanDone() {
   out.println();
   endLine();
   beginListen(true, cab::CHANNELS[0], false);
+  quietListenMs = millis();
 }
 
 static void quietReport() {
@@ -968,8 +1003,6 @@ static void quietReport() {
     quietRate[c] = cab::rate(st.away[c]);
     quietBlum += st.away[c].blum;
     quietOther += st.away[c].other;
-    aggBgEvents[c] += st.away[c].events;
-    aggBgDwell[c] += st.away[c].dwellUs;
   }
   quietCapsPerSec = dwell ? caps * 1e6 / dwell : 0;
   stamp();
@@ -992,31 +1025,36 @@ static void listenReport() {
   else out.printf("Step %d result (channel %u, %s):\n", testStep + 1, listenCh, listen2M ? "2 Mbps" : "1 Mbps");
   out.printf("  raw captures: pipes 0/1/2 %lu/%lu/%lu\n", (unsigned long)st.captures[0], (unsigned long)st.captures[1],
              (unsigned long)st.captures[2]);
+  int slots = curDef->seconds * 4;
+  if (slots > 200) slots = 200;
+  int8_t slotPrompt[200];
+  for (int t = 0; t < slots; t++)
+    slotPrompt[t] = (int8_t)cab::nearPrompt(t * 250 + 125, curDef->promptSec, curDef->nPrompts);
+  int detectorPresses[cab::NCH] = {0, 0, 0};
   for (int c = 0; c < cab::NCH; c++) {
     if (!listenHop && cab::CHANNELS[c] != listenCh) continue;
-    double bg = cab::background(st, c, quietRate[c]);
     out.printf("  ch %2u:", cab::CHANNELS[c]);
     for (int p = 0; p < curDef->nPrompts; p++) {
       const cab::Win &w = st.near[p][c];
-      bool e = cab::energyNear(w, bg);
-      if (e) energyMask[testStep][p] |= (uint8_t)(1 << c);
+      cab::WindowVerdict v = cab::windowSignal(timeline[c], slotPrompt, slots, p);
+      if (v.signal) {
+        energyMask[testStep][p] |= (uint8_t)(1 << c);
+        detectorPresses[c]++;
+      }
+      if (curDef->promptKind[p] == cab::PROMPT_SWITCH) {
+        switchPrompts[c]++;
+        switchSignals[c] += v.signal;
+      }
       framesNear[testStep][p] += w.blum + w.other;
-      out.printf(" press %d: %u Blum + %u other frames, detector %lu events (%.1f expected)%s;", p + 1, w.blum,
-                 w.other, (unsigned long)w.events, bg * w.dwellUs / 1e6, e ? " SIGNAL" : "");
+      out.printf(" press %d: %u Blum + %u other frames, detector %lu events, %d of %d windows above %u%s;", p + 1,
+                 w.blum, w.other, (unsigned long)w.events, v.busy, v.windows, v.limit, v.signal ? " SIGNAL" : "");
     }
     out.printf(" elsewhere: %u Blum + %u other frames, detector %.1f/s\n", st.away[c].blum, st.away[c].other,
                cab::rate(st.away[c]));
-    aggBgEvents[c] += st.away[c].events;
-    aggBgDwell[c] += st.away[c].dwellUs;
-    for (int p = 0; p < curDef->nPrompts; p++) {
-      if (curDef->promptKind[p] != cab::PROMPT_SWITCH) continue;
-      aggNearEvents[c] += st.near[p][c].events;
-      aggNearDwell[c] += st.near[p][c].dwellUs;
-    }
   }
   printTimeline();
   if (testStep == S_HOP) {
-    bestIdx = cab::bestChannel(st, quietRate, curDef->nPrompts, 0);
+    bestIdx = cab::bestChannel(st, detectorPresses, curDef->nPrompts, 0);
     out.printf("  The next step listens on channel %u only.\n", cab::CHANNELS[bestIdx]);
   }
   if (foundByRate[1] && !foundByRate[0]) best2M = true;
@@ -1074,21 +1112,14 @@ static void printSummary() {
   sumLine("Surroundings: other signals near ch 4/10 in up to %d%% of sweeps, near ch 52 in up to %d%%.%s", envLowPct,
           envHighPct, envLowPct >= 20 || envHighPct >= 20 ? " Busy: a nearby Wi-Fi network may hide Blum." : "");
 
+  // The detector counts for a channel only if it saw most switch presses
+  // there, at least two: one busy moment proves nothing in this band.
   uint8_t switchEnergy = 0;
-  for (int s = S_HOP; s <= S_NOWIFI; s++)
-    for (int p = 0; p < cab::MAX_PROMPTS; p++) switchEnergy |= energyMask[s][p];
-  switchEnergy |= energyMask[S_PUSH][1];
+  for (int c = 0; c < cab::NCH; c++)
+    if (switchSignals[c] >= 2 && 2 * switchSignals[c] >= switchPrompts[c]) switchEnergy |= (uint8_t)(1 << c);
   stamp();
-  out.print("Detector over all switch presses:");
-  for (int c = 0; c < cab::NCH; c++) {
-    cab::Win all = {aggNearEvents[c], aggNearDwell[c], 0, 0};
-    double bg = aggBgDwell[c] ? aggBgEvents[c] * 1e6 / aggBgDwell[c] : 0;
-    bool e = cab::energyNear(all, bg);
-    if (e) switchEnergy |= (uint8_t)(1 << c);
-    out.printf(" ch %u %lu events (%.1f expected)%s;", cab::CHANNELS[c], (unsigned long)all.events,
-               bg * all.dwellUs / 1e6, e ? " SIGNAL" : "");
-  }
-  out.println();
+  out.printf("Detector after switch presses: ch 4 %d of %d, ch 10 %d of %d, ch 52 %d of %d.\n", switchSignals[0],
+             switchPrompts[0], switchSignals[1], switchPrompts[1], switchSignals[2], switchPrompts[2]);
 
   if (foundBlum) {
     uint8_t mask = 0;
@@ -1113,22 +1144,23 @@ static void printSummary() {
             (unsigned long)foundAcks, (unsigned long)foundNoAck);
     sumLine("Next: the pairing test, using this address.");
   } else if (book.repeated()) {
-    int best = 0;
-    for (int i = 1; i < book.n; i++)
-      if (book.count[i] > book.count[best]) best = i;
-    sumLine("Blum frames: none with an address starting with DD, but another address came back %u times: "
-            "%02X %02X %02X %02X %02X. Probably Blum with a different address scheme: send me the recording.",
-            book.count[best], book.addr[best][0], book.addr[best][1], book.addr[best][2], book.addr[best][3],
-            book.addr[best][4]);
+    int best = book.best();
+    sumLine("Blum frames: none with an address starting with DD, but another address came after %d different "
+            "presses (%u frames): %02X %02X %02X %02X %02X. Probably Blum with a different address scheme: send me "
+            "the recording.", book.windows(best), book.count[best], book.addr[best][0], book.addr[best][1],
+            book.addr[best][2], book.addr[best][3], book.addr[best][4]);
   } else if (switchEnergy) {
     channelList(chans, sizeof chans, switchEnergy);
-    sumLine("Blum frames: none decoded, but the detector saw a signal after the presses on channel %s. Blum transmits "
-            "there in a form this decoder does not read yet. Send me %s: the raw captures let me look without you "
-            "going back first.", chans, rawName);
+    sumLine("Blum frames: none decoded, but the power detector saw something after most presses on channel %s. "
+            "Something transmits there at each press in a form this decoder does not read. Send me %s: the raw "
+            "captures let me look without you going back first.", chans, rawName);
   } else {
-    sumLine("Blum frames: none, and no clear signal after the presses on channel 4, 10 or 52.");
+    sumLine("Blum frames: none, and the power detector saw nothing consistent after the presses on channel 4, 10 "
+            "or 52. The detector only notices transmissions that last a while, so short Blum frames can still have "
+            "gone by.");
     if (movedYes)
-      sumLine("The flap moved, so the switch did transmit; its frames were missed. Send me %s and the recording.", rawName);
+      sumLine("The flap moved, so the switch did transmit and the listening missed it. Send me %s and the "
+              "recording: the raw captures around each press are kept for that.", rawName);
     else if (movedNo)
       sumLine("You reported the flap did not move: the switch may not be transmitting (battery?).");
     else

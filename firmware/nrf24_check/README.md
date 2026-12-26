@@ -9,7 +9,7 @@ Its main job is the **cabinet test**: a guided run of about 4 minutes at the Blu
 | What | How it was checked |
 |---|---|
 | ESB frame decoder (`esb.h`) and test bookkeeping (`cabinet.h`) | `test/run.sh`: CRC check value, every bit offset, the pipe 1 path, 0 false Blum frames in 200 000 random captures |
-| Whole sketch, nine cabinet situations | `test/run.sh` runs the sketch against a simulated radio: no Blum; Blum on ch 4 at 1 Mbps; Blum on ch 52 at 2 Mbps; a signal the decoder cannot read; no module; a clone that refuses the 2-byte address; a module that drops out mid-test; a drive that transmits on a push; manual commands. Each gives the expected verdict |
+| Whole sketch, ten cabinet situations | `test/run.sh` runs the sketch against a simulated radio: no Blum; bursty background from other devices (must not count as Blum); Blum on ch 4 at 1 Mbps; Blum on ch 52 at 2 Mbps; a signal the decoder cannot read; no module; a clone that refuses the 2-byte address; a module that drops out mid-test; a drive that transmits on a push; manual commands. Each gives the expected verdict |
 | Phone page | Checked in a browser against a stand-in server: step card, countdown, full-screen prompt, summary; no script errors |
 | Earlier version on the board | 2026-12-26, ffb21f8: module A answers; Wi-Fi page works on the owner's phone; `watch` quiet with no Blum near; `sniff` on ch 4 gets 374 raw captures in 8 s, so this clone accepts the 2-byte listening address |
 | This version on the board | See the latest commit message |
@@ -32,7 +32,7 @@ firmware/nrf24_check/test/run.sh        # computer-side tests, about 1 minute
 ### Before you go
 
 - Flash this version, then check at home that the phone still finds `blum-radio`: the board's Wi-Fi moved to Wi-Fi channel 13. If the phone does not see it, say so: channel 6 is the other clear choice.
-- Optional rehearsal at home: run the test once without Blum. It should end with "Blum frames: none, and no clear signal". That also shows how often the surroundings fool the detector.
+- Optional rehearsal at home: run the test once without Blum. It should end with "Blum frames: none, and the power detector saw nothing consistent". That also shows how often the surroundings fool the detector.
 - Bring a USB charger or a power bank and a cable. A power bank that switches itself off at low current would cut the test; the log then shows a gap and the next start says why the board restarted.
 
 ### At the cabinet
@@ -64,8 +64,13 @@ At most 10 flap moves, which is Blum's limit for the drive (10 moves in 10 minut
 ### What the board records
 
 - `rNNN.log`: every line, as text. Each step ends with its result per channel and press, and a timeline of the power detector, one character per 250 ms, with the prompts marked.
-- `cNNN.bin`: every raw capture of the radio (40 bytes each: time, channel, data rate, pipe, detector, step, 32 raw bytes). It downloads from the page as hex text. If Blum turns out to use a frame format the decoder does not expect, these captures can be decoded again on a computer.
-- Both survive a power cut; one pair per power-up; about 1.9 MB of flash in all (the page shows what is left; **Delete all recordings** frees it).
+- `cNNN.bin`: the raw captures of the radio (40 bytes each: time, channel, data rate, pipe, detector, step, 32 raw bytes), from 1 s before to 6 s after each prompt and for the first 10 s of the quiet step. The rest is mostly noise (the listening mode catches about 240 a second) and would fill the flash. It downloads from the page as hex text. If Blum turns out to use a frame format the decoder does not expect, these captures can be decoded again on a computer.
+- Both survive a power cut; one pair per power-up; about 1.9 MB of flash in all (the page shows what is left; **Delete all recordings** frees it). A test needs about 1 MB for its raw captures: at its start the board deletes older `cNNN.bin` files, oldest first, until there is room. Text logs are kept.
+
+### How the summary decides
+
+- **Frames.** A frame with an address starting with `DD` is Blum. Any other address counts only once it has come back after two different presses: random noise makes one CRC-valid frame about every 10 000 captures (`test/test.cpp`). Addresses made only of `00`, `FF`, `55` and `AA` are what noise looks like to this receiver and never count.
+- **Power detector.** It flags a 250 ms window as busy when its count is above what 95 % of the windows away from the prompts reach. A press counts as a signal when at least 4 of the 28 windows around it are busy and that many would happen by chance less than once in 1000. The summary believes the detector on a channel only if it saw at least two presses there and most of them. One busy moment proves nothing in this band: the first run at home (2026-12-26) had single bursts of 30 to 80 events from other devices, which the earlier test took for Blum.
 
 ### LED
 
@@ -109,7 +114,7 @@ The chip gets a 2-byte address with its own CRC off, so it hands over 32 raw byt
 - pipe 1, on air `AA DD`: the preamble and the first byte of a Blum address; it does not depend on what the transmitter sends before its preamble, which matters with Blum's nRF52805 switch;
 - pipe 2, on air `AA 00`: pipe 0 for a chip that sends the address low byte first.
 
-Frames with an address that does not start with `DD` count only from their second sighting: random noise makes one CRC-valid frame about every 10 000 captures (`test/test.cpp`), a real transmitter repeats its address.
+Frames with an address that does not start with `DD` count only once they come after two different presses (see How the summary decides): a real transmitter repeats its address at each press, noise does not.
 
 Blum's drive 23.A001 is certified for three channels, 2404, 2410 and 2452 MHz (FCC test report of W95-23A001, GFSK, Nordic Enhanced ShockBurst), hence channels 4, 10 and 52. The board's own Wi-Fi uses Wi-Fi channel 13 (2461–2483 MHz) at 8.5 dBm, clear of all three.
 

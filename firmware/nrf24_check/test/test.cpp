@@ -67,7 +67,7 @@ int main() {
 
   // Random noise: CRC false positives. With the 0xDD filter about none; with
   // any address and 17 bit offsets (pipes 0 and 2 of the sniffer) about one in
-  // 8,000 captures, which is why such addresses must repeat to count.
+  // 10 000 captures, which is why such addresses must come back to count.
   {
     std::srand(1);
     int hitsDD = 0, hitsAny = 0;
@@ -80,7 +80,7 @@ int main() {
       if (esb::decode(raw, 32, f, 5, 8, 0xDD)) hitsDD++;
       if (esb::decode(raw, 32, f, 5, 16, -1)) {
         hitsAny++;
-        book.note(f.addr);
+        book.note(f.addr, -1);   // away from any prompt
       }
     }
     std::printf("noise false positives in 200000 captures: %d with DD, %d with any address (%d repeated)\n", hitsDD,
@@ -88,6 +88,15 @@ int main() {
     CHECK(hitsDD <= 2);
     CHECK(hitsAny < 60);
     CHECK(book.repeated() == 0);
+    // A real transmitter: the same address after two different presses.
+    const uint8_t a1[5] = {0x12, 0x34, 0x56, 0x78, 0x9A};
+    int slot = book.note(a1, 3);
+    book.note(a1, 3);
+    CHECK(book.windows(slot) == 1 && book.repeated() == 0);   // twice after one press is not enough
+    book.note(a1, 4);
+    CHECK(book.windows(slot) == 2 && book.repeated() == 1 && book.best() == slot);
+    const uint8_t noise[5] = {0x55, 0xAA, 0x55, 0x00, 0xFF};
+    CHECK(cab::plainAddress(noise) && !cab::plainAddress(a1));
   }
 
   // cabinet.h: prompt windows, the detector verdict, the channel choice.
@@ -100,25 +109,36 @@ int main() {
     CHECK(cab::nearPrompt(23500, prompts, 2) == 1);
     CHECK(cab::channelIndex(52) == 2 && cab::channelIndex(5) == -1);
 
-    cab::Win w = {10, 2000000, 0, 0};          // 10 events in 2 s of listening
-    CHECK(!cab::energyNear(w, 3.0));          // 6 expected: not enough above
-    w.events = 20;
-    CHECK(cab::energyNear(w, 3.0));           // 20 vs 6 + 3*2.4 + 3 = 16.3
-    w.dwellUs = 100000;
-    CHECK(!cab::energyNear(w, 0.0));          // too little listening for a verdict
+    // Window verdicts, with background shaped like the board's first run at
+    // home: mostly 0-3 events per window, now and then one burst of 20-35.
+    int8_t slotPrompt[160];
+    for (int t = 0; t < 160; t++) slotPrompt[t] = (int8_t)cab::nearPrompt(t * 250 + 125, prompts, 2);
+    uint16_t counts[160];
+    std::srand(7);
+    for (auto& c : counts) c = (uint16_t)(std::rand() % 4);
+    cab::WindowVerdict v = cab::windowSignal(counts, slotPrompt, 160, 0);
+    CHECK(v.windows == 28 && !v.signal);
+    counts[30] = 27;                          // one burst near press 1, as on ch 52 in that run
+    counts[100] = 11; counts[101] = 34; counts[102] = 10;   // three busy windows near press 2
+    CHECK(!cab::windowSignal(counts, slotPrompt, 160, 0).signal);
+    CHECK(!cab::windowSignal(counts, slotPrompt, 160, 1).signal);
+    for (int t = 26; t < 36; t++) counts[t] = 9;   // 2.5 s of steady activity after press 1
+    v = cab::windowSignal(counts, slotPrompt, 160, 0);
+    CHECK(v.signal && v.busy >= 10);
+    CHECK(cab::binomialTail(28, 0, 0.05) == 1.0);
+    CHECK(cab::binomialTail(28, 4, 0.05) > 0.04 && cab::binomialTail(28, 4, 0.05) < 0.06);
 
-    double quiet[3] = {1, 1, 1};
+    int detector[3] = {0, 0, 0};
     cab::StepStats s;
     s.clear();
-    CHECK(cab::bestChannel(s, quiet, 2, 0) == 0);            // nothing anywhere: the fallback
+    CHECK(cab::bestChannel(s, detector, 2, 0) == 0);         // nothing anywhere: the fallback
     s.near[1][2].other = 3;
-    CHECK(cab::bestChannel(s, quiet, 2, 0) == 2);            // other-address frames on ch 52
+    CHECK(cab::bestChannel(s, detector, 2, 0) == 2);         // repeated other-address frames on ch 52
     s.near[0][1].blum = 1;
-    CHECK(cab::bestChannel(s, quiet, 2, 0) == 1);            // a Blum frame beats them
+    CHECK(cab::bestChannel(s, detector, 2, 0) == 1);         // a Blum frame beats them
     s.clear();
-    s.near[0][2] = {40, 2000000, 0, 0};
-    s.away[2] = {10, 10000000, 0, 0};
-    CHECK(cab::bestChannel(s, quiet, 2, 0) == 2);            // only the detector points at ch 52
+    detector[2] = 2;
+    CHECK(cab::bestChannel(s, detector, 2, 0) == 2);         // only the detector points at ch 52
   }
 
   if (failures) { std::fprintf(stderr, "%d failure(s)\n", failures); return 1; }

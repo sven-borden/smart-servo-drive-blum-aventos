@@ -1,7 +1,7 @@
 #!/bin/sh
 # Computer-side tests:
 #   test.cpp  the frame decoder (esb.h) and the cabinet test's bookkeeping (cabinet.h)
-#   sim.cpp   the whole sketch against a simulated radio, nine cabinet situations
+#   sim.cpp   the whole sketch against a simulated radio, ten cabinet situations
 # Needs a C++17 compiler (clang++ or g++); set CXX to choose one. Set
 # SIM_LOG_DIR to a folder to keep each simulation's serial output.
 set -e

@@ -23,6 +23,11 @@ struct Tx {
 struct Burst {                 // energy only, for the power detector
   uint64_t startUs, endUs;
   uint8_t ch;
+  uint32_t periodUs = 0, onUs = 0;   // 0: on all the time; else on for onUs every periodUs
+  bool on(uint64_t t) const {
+    if (t < startUs || t > endUs) return false;
+    return !periodUs || (t - startUs) % periodUs < onUs;
+  }
 };
 extern std::vector<Tx> air;
 extern std::vector<Burst> bursts;
@@ -140,7 +145,7 @@ class RF24 {
     for (auto& t : sim::air)
       if (t.ch == r.ch && sim::nowUs >= t.startUs && sim::nowUs <= t.endUs()) return true;
     for (auto& b : sim::bursts)
-      if (b.ch == r.ch && sim::nowUs >= b.startUs && sim::nowUs <= b.endUs) return true;
+      if (b.ch == r.ch && b.on(sim::nowUs)) return true;
     return backgroundBurst(r.ch);
   }
 
@@ -177,7 +182,7 @@ class RF24 {
     if (r.fifo.size() >= 3) return;   // FIFO full: the chip drops the frame
     Capture c;
     c.pipe = pipe;
-    for (int i = 0; i < 32; i++) c.raw[i] = (size_t)i < n ? bytes[i] : (uint8_t)sim::rnd();
+    for (int i = 0; i < 32; i++) c.raw[i] = (size_t)i < n ? bytes[i] : (uint8_t)(sim::rnd() >> 16);
     r.fifo.push_back(c);
   }
 
@@ -209,7 +214,7 @@ class RF24 {
     while (r.listenedUs >= period) {
       r.listenedUs -= period;
       uint8_t junk[32];
-      for (auto& b : junk) b = (uint8_t)sim::rnd();
+      for (auto& b : junk) b = (uint8_t)(sim::rnd() >> 16);
       push(r, (uint8_t)(sim::rnd() % 3), junk, 32);
     }
   }
