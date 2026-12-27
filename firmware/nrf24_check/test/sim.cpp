@@ -6,7 +6,9 @@
 // bursty background that must not be taken for Blum. Then the talk test:
 // Blum's switch and drive as recorded on 2026-12-26 (address DD 51 A7 F3 01,
 // a 7-byte and a 14-byte frame per press, each acknowledged), a drive that
-// acknowledges the board or not, and obeys a replayed close or not.
+// acknowledges the board or not, and obeys a replayed close or not. Then the
+// repeat test, against a drive that toggles, that only closes, that refuses old
+// messages or a repeated one, and with a press the board cannot hear.
 //
 // Each scenario runs in its own process, because the sketch keeps its state
 // in globals. Build and run: test/run.sh
@@ -66,6 +68,9 @@ struct Behaviour {
   bool skipProbe = false;    // skips the acknowledgement step as soon as it starts
   bool skipAtGate = false;   // skips the replay step instead of confirming
   bool bootTrick = false;    // holds BOOT from just before the question to just after, then presses it briefly
+  bool repeatTest = false;   // the switch and drive of the repeat test (pressOnce)
+  bool deafAll = false;      // every press goes out on channel 52 only
+  int deafPress = 0;         // this press (from 1) goes out on channel 52 only
   bool dipAtConfirm = false; // the module's supply dips on the first frame after Send close
 };
 
@@ -76,6 +81,28 @@ struct Drive {
   bool obeysReplay = true;     // acts on a recorded close sent again
   std::vector<uint8_t> chans = {4, 52};
   int closes = 0;              // close commands it acted on
+  // Repeat test: a drive with a flap.
+  bool flap = false;           // the flap is simulated
+  bool open = false;
+  bool toggles = true;         // any press message moves the flap; else the board's only close it
+  bool refusesOld = false;     // ignores counters it is past
+  bool refusesTwin = false;    // ignores the same message twice running
+  bool tellsState = true;      // byte 6 of the pipe 02 answer follows the flap
+  int moves = 0;
+  int loseLongAck = 0;         // the acknowledgement of this 14-byte frame from the board (from 1) is lost
+  int longs = 0;
+  uint8_t lastCount = 0x5D, last5 = 0;
+  // A press message arrives, from the switch or from the board.
+  void message(uint8_t b5, uint8_t count, bool fromSwitch) {
+    bool twin = b5 == last5 && count == lastCount;
+    if (refusesTwin && twin) return;
+    if (refusesOld && (int8_t)(count - lastCount) <= 0) return;
+    last5 = b5;
+    lastCount = count;
+    if (!toggles && !fromSwitch && !open) return;
+    open = !open;
+    moves++;
+  }
   int probesHeard = 0;
 };
 static Drive drive;
@@ -102,7 +129,20 @@ TxResult onTx(uint8_t ch, const uint8_t* to, const uint8_t* payload, uint8_t len
   static const uint8_t LINK01[5] = {0xDD, 0x51, 0xA7, 0xF3, 0x01};
   bool reaches = drive.present && dpl && crc16 && memcmp(to, LINK01, 5) == 0 &&
                  std::find(drive.chans.begin(), drive.chans.end(), ch) != drive.chans.end();
-  if (reaches) {
+  static const uint8_t LINK02[5] = {0xDD, 0x51, 0xA7, 0xF3, 0x02};
+  if (drive.flap) {
+    bool on01 = memcmp(to, LINK01, 5) == 0, on02 = memcmp(to, LINK02, 5) == 0;
+    // It listens on 4 or on 52, by turns.
+    if ((on01 || on02) && dpl && crc16 && ch == (nowUs / 7000 % 2 ? 4 : 52)) {
+      r.acked = drive.acks;
+      if (on02 && drive.acks)
+        r.ackPayload = {0xF3, 0xA7, 0x51, 0xB0, 0x02, 0x87, (uint8_t)(drive.open && drive.tellsState ? 0x10 : 0x01)};
+      if (on01 && len == 14) {
+        drive.message(payload[5], payload[11], false);
+        if (++drive.longs == drive.loseLongAck) r.acked = false;
+      }
+    }
+  } else if (reaches) {
     if (len == 1) drive.probesHeard++;
     bool close = len == 14 && payload[3] == 0x0B && payload[4] == 0x02 && payload[12] == 0x01;
     if (close && drive.obeysReplay) drive.closes++;
@@ -168,6 +208,31 @@ static void blumPress(uint64_t at, bool close) {
   }
 }
 
+// A press as on 27.12.2026: each frame first on channel 4; if the drive does
+// not acknowledge it there (half the time), again on channel 52. Byte 11 goes
+// up by one per press, byte 12 is always 0x10. deaf: channel 52 only.
+static int pressNo = 0;
+static void pressOnce(uint64_t at, bool deaf) {
+  static const uint8_t LINK01[5] = {0xDD, 0x51, 0xA7, 0xF3, 0x01};
+  static uint8_t count = 0x5D;
+  count++;
+  pressNo++;
+  uint8_t b5 = (uint8_t)sim::rnd();
+  uint8_t s7[7] = {0xF4, 0xDC, 0x92, 0x0A, 0x02, (uint8_t)sim::rnd(), 0x00};
+  uint8_t s14[14] = {0xF4, 0xDC, 0x92, 0x0B, 0x02, b5, 0x00, 0x78, 0x00, 0xFC, 0x0B, count, 0x10, 0x00};
+  for (int k = 0; k < 2; k++) {
+    uint64_t t = at + k * 71000;
+    const uint8_t* p = k ? s14 : s7;
+    int len = k ? 14 : 7;
+    uint64_t air = k ? 185 : 129;
+    bool on4 = !deaf && sim::rnd() % 2;
+    if (!deaf) addAirFrame(4, t, LINK01, p, len, k + 1);
+    if (!on4) t += 2000, addAirFrame(52, t, LINK01, p, len, k + 1);
+    addAirFrame(on4 ? 4 : 52, t + air + 130, LINK01, nullptr, 0, k + 1);
+  }
+  drive.message(b5, count, true);
+}
+
 // A press: wake and move frames from the switch, each acknowledged.
 static void press(const Behaviour& b, uint64_t at) {
   if (b.burstsOnly) {   // a transmitter the decoder cannot read, busy for 3 s: 1 ms on, 4 ms off
@@ -194,6 +259,14 @@ static void press(const Behaviour& b, uint64_t at) {
 
 static void type(const char* s) {
   while (*s) sim::serialIn.push_back(*s++);
+}
+
+static int failures = 0;
+static void expect(bool ok, const char* what) {
+  if (!ok) {
+    std::fprintf(stderr, "  FAILED: %s\n", what);
+    failures++;
+  }
 }
 
 static int gateSeen = 0, askSeen = 0;
@@ -237,6 +310,36 @@ static void runFor(double seconds, const Behaviour& b) {
         bootPhase = 4;
       }
     }
+    if (b.repeatTest && inRound()) {
+      static int promptedLeg = -1, askedSend = -1, closedEnd = -1, movesBefore = 0, gateLeg = -1;
+      int id = testStep * 10 + qLeg;
+      if (qState == Q_PRESS && qPrompted && promptedLeg != id) {
+        promptedLeg = id;
+        pressOnce(sim::nowUs + 600000, b.deafAll || b.deafPress == pressNo + 1);
+      }
+      if (qState == Q_GATE && gateLeg != id) {
+        gateLeg = id;
+        gateSeen++;
+        gateStatus = server.request("/status");
+        // The user looks first, as the screen asks.
+        expect(drive.open == (legKind() != rep::LEG_SEND_CLOSED), "the flap is where the question says");
+        movesBefore = drive.moves;
+        if (b.confirm) {
+          if (!sim::confirmUs) sim::confirmUs = sim::nowUs;
+          type("confirm\n");
+        }
+      }
+      if (qState == Q_ASK && askedSend != id) {
+        askedSend = id;
+        askSeen++;
+        type(drive.moves == movesBefore ? "notmoved\n" : (drive.moves == movesBefore + 1 ? "moved\n" : "movedback\n"));
+      }
+      if (qState == Q_END && closedEnd != testStep) {
+        closedEnd = testStep;
+        if (drive.open) pressOnce(sim::nowUs + 1000000, b.deafAll);
+      }
+      continue;
+    }
     for (int i = 0; i < curDef->nPrompts; i++) {
       if (!prompted[i] || seen[i]) continue;
       seen[i] = true;
@@ -268,13 +371,6 @@ static void runFor(double seconds, const Behaviour& b) {
   }
 }
 
-static int failures = 0;
-static void expect(bool ok, const char* what) {
-  if (!ok) {
-    std::fprintf(stderr, "  FAILED: %s\n", what);
-    failures++;
-  }
-}
 static bool has(const String& s, const char* part) { return strstr(s.c_str(), part) != nullptr; }
 static bool logHas(const char* part) { return sim::serialOut.find(part) != std::string::npos; }
 
@@ -325,6 +421,18 @@ static void runTest(const Behaviour& b) {
   runFor(1, b);
   type("test\n");
   runFor(320, b);
+}
+
+static void runRepeat(Behaviour& b) {
+  b.repeatTest = true;
+  drive.flap = true;
+  setup();
+  runFor(1, b);
+  type("repeat\n");
+  runFor(500, b);
+  expect(testDone && testId == TEST_REPEAT, "repeat test finished");
+  expect(drive.moves <= 10, "within Blum's limit of moves");
+  expect(!drive.open, "the flap ends closed");
 }
 
 static void runTalk(const Behaviour& b) {
@@ -449,7 +557,7 @@ static void scenario(const char* name) {
     b.blumSwitch = true;
     drive.present = true;
     runTalk(b);
-    expect(testDone && talkTest, "talk test finished");
+    expect(testDone && testId == TEST_TALK, "talk test finished");
     for (const char* ch : {"Channel 4", "Channel 52"}) {
       std::string want = std::string(ch) + ", switch presses: 8 whole frames (switch 0x0A: 2, 0x0B: 2, empty: 4, other: 0), 0 cut, 0 damaged.";
       expect(has(summaryText, want.c_str()), "every frame and acknowledgement of two presses recorded whole");
@@ -596,6 +704,101 @@ static void scenario(const char* name) {
     runTalk(b);
     expect(testDone && has(summaryText, "Module: NO ANSWER"), "no module verdict");
     expect(sim::sent.empty(), "nothing sent");
+  } else if (n == "rep_toggle") {
+    runRepeat(b);
+    expect(has(summaryText, "closed the open flap 3 of 3 times"), "old message works each time");
+    expect(has(summaryText, "the message OPENED it"), "toggle found");
+    expect(has(summaryText, "acted on exactly the same message twice"), "twice running");
+    expect(has(summaryText, "heard 5 of the 5 presses") && has(summaryText, "it missed 0."), "every press heard");
+    expect(has(summaryText, "one module on channel 4 is enough"), "no second module needed");
+    expect(has(summaryText, "YES, it seems. Byte 6") && has(summaryText, "was 10 in all") && has(summaryText, "and 01 in all"),
+           "flap position in the answer");
+    expect(gateSeen == 5 && askSeen == 5 && drive.moves == 10, "five sends, ten moves");
+    expect(commandsAfterConfirm(), "nothing sent before the first confirmation");
+    expect(jsonLooksValid(gateStatus) && gateStatus.find("\"gate\":2") != std::string::npos, "status JSON at the gate");
+    expect(rawExactRecords(22) >= 2 && rawExactRecords(25) >= 2, "raw captures tagged with their step");
+  } else if (n == "rep_closes") {
+    drive.toggles = false;
+    runRepeat(b);
+    expect(has(summaryText, "it stayed closed, although the drive acknowledged"), "closed flap left alone");
+    expect(!has(summaryText, "twice running"), "no second send");
+    expect(gateSeen == 4 && drive.moves == 8, "four sends, eight moves");
+  } else if (n == "rep_twin") {
+    drive.refusesTwin = true;
+    runRepeat(b);
+    expect(has(summaryText, "closed the open flap 3 of 3 times"), "old message works between real presses");
+    expect(has(summaryText, "ignored exactly the same message the second time"), "twin ignored");
+  } else if (n == "rep_old") {
+    drive.refusesOld = true;
+    drive.tellsState = false;
+    runRepeat(b);
+    expect(has(summaryText, "acknowledged it 1 time(s) without acting"), "old message refused");
+    expect(logHas("sends the newest press it heard instead"), "falls back to a new press");
+    expect(has(summaryText, "did not move an open flap either"), "no claim about the closed flap");
+    expect(has(summaryText, "Flap position by radio: no."), "no position in the answer");
+  } else if (n == "rep_deaf") {
+    b.deafPress = 2;
+    runRepeat(b);
+    expect(logHas("The board did not hear this press."), "press not heard");
+    expect(has(summaryText, "heard 4 of the 5 presses") && has(summaryText, "it missed 1."), "the miss counted both ways");
+    expect(has(summaryText, "a second one on channel 52"), "second module advised");
+    expect(gateSeen == 5, "the test goes on");
+  } else if (n == "rep_lostack") {
+    // Closes on the first copy, opens again on the second.
+    drive.loseLongAck = 1;
+    b.repeatTest = true;
+    drive.flap = true;
+    setup();
+    runFor(1, b);
+    type("repeat\n");
+    runFor(500, b);
+    expect(testDone, "test finished");
+    expect(has(summaryText, "it moved and CAME BACK"), "the double delivery is named");
+    expect(!logHas("sends the newest press it heard instead"), "the old message is not given up");
+    expect(has(summaryText, "closed the open flap 2 of 2 times"), "that round is not counted");
+  } else if (n == "rep_deafall") {
+    b.deafAll = true;
+    runRepeat(b);
+    expect(has(summaryText, "heard no press at all") && !has(summaryText, "a second one on channel 52"),
+           "no purchase advice when nothing was heard");
+  } else if (n == "rep_noack") {
+    drive.acks = false;
+    runRepeat(b);
+    expect(has(summaryText, "7-byte frame no ack, 14-byte frame no ack"), "no acknowledgement");
+    expect(commandsSent() <= 10, "each frame sent once at most");
+    expect(has(summaryText, "not enough answers with data"), "no state readings");
+  } else if (n == "rep_noconfirm") {
+    b.confirm = false;
+    b.repeatTest = true;
+    drive.flap = true;
+    setup();
+    runFor(1, b);
+    type("repeat\n");
+    runFor(700, b);
+    expect(testDone && commandsSent() == 0 && sim::sent.empty(), "nothing sent without a tap");
+    expect(has(summaryText, "No message was sent."), "said so");
+  } else if (n == "rep_brownout") {
+    sim::txHangAtUs = 25ULL * 1000000;
+    runRepeat(b);
+    expect(logHas("why: the module had RESTARTED"), "restart named");
+    expect(has(summaryText, "closed the open flap 3 of 3 times"), "the check frame took it");
+  } else if (n == "count") {
+    setup();
+    runFor(1, b);
+    type("count\n");
+    runFor(0.5, b);
+    std::string page = server.request("/status");
+    expect(jsonLooksValid(page) && page.find("\"mode\":\"count\"") != std::string::npos, "count mode on the page");
+    for (int i = 1; i <= 6; i++) {
+      pressOnce(sim::nowUs + 100000, i == 3);
+      runFor(20, b);
+    }
+    expect(server.request("/status").find("counting on ch 4: 5 presses heard, 1 missed") != std::string::npos, "live count");
+    expect(!logHas("still listening"), "no idle lines to fill the log");
+    type("stop\n");
+    runFor(0.1, b);
+    expect(mode == IDLE && !countOn && sim::sent.empty(), "stopped, nothing sent");
+    expect(logHas("5 heard (5 whole") && logHas("1 missed by the switch's own counter"), "count reported");
   } else if (n == "manual") {
     setup();
     runFor(1, b);
@@ -648,6 +851,8 @@ int main(int argc, char** argv) {
   const char* all[] = {"quiet", "bursty", "blum1m", "blum2m52", "energy", "nomodule", "refuse2byte", "fault", "push",
                        "manual", "talk_ok", "talk_rolling", "talk_noack", "talk_nothing", "talk_noconfirm",
                        "talk_skips", "talk_early", "talk_boot", "talk_brownout", "talk_dip_replay", "talk_nomodule",
+                       "rep_toggle", "rep_closes", "rep_twin", "rep_old", "rep_deaf", "rep_lostack", "rep_deafall", "rep_noack", "rep_noconfirm",
+                       "rep_brownout", "count",
                        "txtest", "txtest_race"};
   std::vector<const char*> names;
   for (int i = 1; i < argc; i++) names.push_back(argv[i]);

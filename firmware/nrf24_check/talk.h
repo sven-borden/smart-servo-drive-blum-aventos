@@ -22,7 +22,10 @@ inline void addrFromId(uint32_t id, uint8_t pipe, uint8_t out[5]) {
 
 // From the cabinet test of 2026-12-26 (r007.log): the switch sends to
 // DD 51 A7 F3 01 and the drive acknowledges there; the switch's frames start
-// with F4 DC 92 and its long frame names FC 0B 48.
+// with F4 DC 92. NAMED_ID was a wrong guess: FC 0B 48 in the 14-byte frame is
+// the switch's battery voltage (3068 mV) and its press counter (see repeat.h),
+// not a number of the drive. The talk test still tries it, as an address that
+// should stay silent.
 static const uint32_t LINK_ID = 0xF3A751;
 static const uint32_t SWITCH_ID = 0xF4DC92;
 static const uint32_t NAMED_ID = 0xFC0B48;
@@ -112,7 +115,8 @@ inline int switchType(const Heard& h) { return kindOf(h) == K_SWITCH ? h.payload
 // What the board sends to replay a "close" press: the switch's 0x0A and 0x0B
 // frames from the most recent close press where both were captured whole, on
 // the same channel and address, the 0x0B within 1.5 s of the 0x0A. Failing
-// that, the most recent whole 0x0B of a close press alone.
+// that, the most recent whole 0x0B of a close press alone. anyPress: open
+// presses count too (the switch sends the same message for both).
 struct Replay {
   bool ok;
   bool withShort;
@@ -124,13 +128,13 @@ struct Replay {
   int8_t fromStep;
 };
 
-inline Replay planReplay(const Heard* hs, int n) {
+inline Replay planReplay(const Heard* hs, int n, bool anyPress = false) {
   Replay r;
   memset(&r, 0, sizeof r);
   int bestLong = -1, bestShort = -1, aloneLong = -1;
   for (int i = 0; i < n; i++) {
     const Heard& l = hs[i];
-    if (!l.full || !l.closePress || switchType(l) != 0x0B) continue;
+    if (!l.full || !(l.closePress || anyPress) || switchType(l) != 0x0B) continue;
     aloneLong = i;
     for (int j = i - 1; j >= 0; j--) {
       const Heard& s = hs[j];

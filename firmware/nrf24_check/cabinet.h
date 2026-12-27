@@ -176,8 +176,10 @@ inline bool plainAddress(const uint8_t* a) {
 }
 
 // One step of the guided test. Plain data; the sketch holds the list.
-// STEP_EXACT, STEP_PROBE and STEP_REPLAY belong to the talk test (talk.h).
-enum StepKind : uint8_t { STEP_CHECK, STEP_QUIET, STEP_LISTEN, STEP_SUMMARY, STEP_EXACT, STEP_PROBE, STEP_REPLAY };
+// STEP_EXACT, STEP_PROBE and STEP_REPLAY belong to the talk test (talk.h),
+// STEP_ROUND to the repeat test (repeat.h).
+enum StepKind : uint8_t { STEP_CHECK, STEP_QUIET, STEP_LISTEN, STEP_SUMMARY, STEP_EXACT, STEP_PROBE, STEP_REPLAY,
+                          STEP_ROUND };
 enum RunIf : uint8_t { RUN_ALWAYS, RUN_IF_NO_FRAMES };
 enum ChanMode : uint8_t { CH_HOP, CH_BEST };
 enum RateMode : uint8_t { RATE_1M, RATE_2M, RATE_BEST };
