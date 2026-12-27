@@ -1,7 +1,8 @@
 /*
- * nrf24_check: tests the nRF24L01 radio on the ESP32-C6 perfboard, and runs two
- * guided tests at the Blum cabinet: the cabinet test (can it hear Blum at all?)
- * and the talk test (can it talk to the drive?).
+ * nrf24_check: tests the nRF24L01 radio on the ESP32-C6 perfboard, and runs
+ * three guided tests at the Blum cabinet: the cabinet test (can it hear Blum at
+ * all?), the talk test (can it talk to the drive?) and the repeat test (does
+ * one recorded "close" keep working, and what does it do to a closed flap?).
  *
  * Board:   MuseLab nanoESP32-C6. Flash through the USB-C port marked ESP32C6
  *          (native USB), not the one marked CH343. Serial monitor at 115200 baud.
@@ -25,10 +26,13 @@
  *
  * Commands, from the page or typed in the serial monitor (Enter to send):
  *
- *   talk       The guided talk test, about 3 minutes (also: hold BOOT 2 s)
+ *   repeat     The guided repeat test, about 4 minutes (also: hold BOOT 2 s)
+ *   count      Count the switch's presses on channel 4, for hours if you like, and
+ *              the ones missed (from the switch's own counter); "count 52" likewise
+ *   talk       The guided talk test, about 3 minutes
  *   test       The guided cabinet test, about 5 minutes
  *   skip       Go to the next step of the test
- *   confirm    In the talk test's last step: send the recorded "close" now
+ *   confirm    When the talk or repeat test asks: send the recorded "close" now
  *              (the page's Send close button; a short press on BOOT does the same)
  *   i          Is each module there, and what does it report?
  *   scan       Which 2.4 GHz channels are busy, about 11 s (carrier detect)
@@ -52,11 +56,12 @@
  *              "dump c004.bin" as hex lines)
  *   erase      Delete all recordings
  *
- * The nRF24L01 sends only in three places. During "self", on channel 80 (2480 MHz)
+ * The nRF24L01 sends only in four places. During "self", on channel 80 (2480 MHz)
  * at the lowest power. During "txtest", one-byte frames to E7 E7 E7 E7 E7. During
  * the talk test: one-byte frames that carry no Blum command to ask the drive for
  * an acknowledgement, each after a check frame to E7 E7 E7 E7 E7, and the
- * switch's recorded "close" message, only after the user confirms. The board's own Wi-Fi uses
+ * switch's recorded "close" message, only after the user confirms. The repeat
+ * test sends the same two kinds of frames. The board's own Wi-Fi uses
  * Wi-Fi channel 13 (2461-2483 MHz, nRF channels 61-83), clear of Blum's 2404,
  * 2410 and 2452 MHz.
  */
@@ -72,6 +77,7 @@
 #include "cabinet.h"
 #include "self_result.h"
 #include "talk.h"
+#include "repeat.h"
 #include "talk_types.h"
 
 static const uint8_t A_CE = 1, A_CSN = 7;
@@ -134,6 +140,9 @@ cab::AddrBook book;
 uint8_t exactCh = 4;
 uint8_t exactExtra[5];      // pipe 0's address, in air order
 uint32_t exactFrames = 0, exactDamaged = 0;
+bool countOn = false;       // exact listening only counts the switch's presses ("count")
+uint32_t countSince = 0;
+rep::PressCounter presses;  // the switch's presses, in the repeat test and in "count"
 
 WebServer server(80);
 bool wifiOn = false;
@@ -245,7 +254,8 @@ static void readBootReason() {
 //   5    bit 7: 2 Mbps; bit 6: power detector was on; bits 0-1: pipe
 //        (0: noise+preamble 00 AA, 1: preamble+first byte AA DD, 2: AA 00)
 //        bit 5: exact listening (talk test), then bits 0-2: pipe 0-5
-//   6    test step: 1-7 cabinet test, 11-16 talk test, 0 = not in a test
+//   6    test step: 1-7 cabinet test, 11-16 talk test, 21-25 repeat test,
+//        0 = not in a test
 //   7    exact listening: how many bytes the module handed over; else 0
 //   8-39 the bytes the module handed over (pipe 1: they follow AA DD; exact
 //        listening: they follow the 5-byte address, the rest is 0)
@@ -396,7 +406,12 @@ static bool fresh(RF24 &r) {
 static RF24 *listener() { return okA ? modA : (okB ? &radioB : nullptr); }
 static uint8_t listenerCe() { return okA ? A_CE : B_CE; }
 
+static void countReport();
 static void idleAll() {
+  if (countOn) {
+    countOn = false;
+    countReport();
+  }
   if (okA) { modA->stopListening(); modA->powerDown(); }
   if (okB) { radioB.stopListening(); radioB.powerDown(); }
   rawFlush();
@@ -586,11 +601,15 @@ static void wifiStop();
 
 enum { S_CHECK, S_QUIET, S_HOP, S_BEST, S_2M, S_NOWIFI, S_PUSH, S_SUMMARY, S_COUNT };
 enum { T_CHECK, T_L4, T_L52, T_PUSH, T_PROBE, T_REPLAY, T_SUMMARY, T_COUNT };
+enum { U_CHECK, U_ROUND1, U_SUMMARY = U_ROUND1 + rep::N_ROUNDS, U_COUNT };
 static const int MAX_STEPS = S_COUNT;
-static_assert(T_COUNT <= MAX_STEPS, "the per-step arrays hold both tests");
+static_assert(T_COUNT <= MAX_STEPS && U_COUNT <= MAX_STEPS, "the per-step arrays hold every test");
 
 bool testOn = false, testDone = false;
-bool talkTest = false;            // the running (or last) test is the talk test
+TestId testId = TEST_CABINET;     // the running (or last) test
+static const char *testName() {
+  return testId == TEST_REPEAT ? "repeat" : (testId == TEST_TALK ? "talk" : "cabinet");
+}
 const cab::StepDef *stepList = nullptr;
 int stepCount = 0;
 int testStep = -1;
@@ -697,6 +716,30 @@ int replayMoved = -1;          // what the user reported after sending: 1 moved,
 bool replayHeardOpen = false;  // the switch was heard during this step's open prompt
 SendResult rShort, rLong;
 
+// The repeat test: rounds of legs (repeat.h), one step per round.
+static const uint32_t Q_PROMPT_MS = 5000;      // from the start of a leg to its prompt
+static const uint32_t Q_NO_PRESS_MS = 20000;   // no press heard this long after the prompt: go on
+static const uint32_t Q_MOVE_MS = 6000;        // the flap's own time, after a press was heard
+static const uint32_t Q_SEND_MS = 700, Q_AFTER_MS = 1500, Q_ASK_MS = 40000;
+static const uint32_t Q_END_MS = 3000, Q_END_CLOSE_MS = 15000;
+static const uint32_t STATE_BUDGET_MS = 200, ROUND_BUDGET_MS = 250;
+RoundState qState = Q_PRESS;
+uint32_t qStateMs = 0;
+int qLeg = 0;
+bool qPrompted = false, qConfirm = false;
+bool qLastHeard = false;       // the last press asked for was heard
+uint32_t qHeardMs = 0;
+int qAsked = 0, qAskedHeard = 0;   // presses asked for (and confirmed by a send after them), and heard
+int qAskedNow = 0, qHeardNow = 0;  // the same since the last send, not confirmed yet
+int qMoved = -1;               // the answer to the last send
+bool qFlapOpen = false;        // where the flap is, by the user's own word
+bool qTimedOut = false, qNotSent = false, qFresh = false;
+bool qAck = false, qHigh = false;  // the drive answered the state question; at high power only
+rep::Sent sentLog[rep::N_ROUNDS * 2];
+int nSent = 0;
+rep::Sample samples[rep::MAX_SAMPLES];
+int nSamples = 0;
+
 // Which prompt window the present moment falls in, or -1 (also outside the test).
 static int testPrompt() {
   if (!testOn || !curDef) return -1;
@@ -710,8 +753,8 @@ static cab::Win *testWin(int c) {
 }
 
 // The step number stored with each raw capture: 1-7 in the cabinet test,
-// 11-16 in the talk test, 0 outside a test.
-static uint8_t stepTag() { return testOn ? (uint8_t)((talkTest ? 10 : 0) + testStep + 1) : 0; }
+// 11-16 in the talk test, 21-25 in the repeat test, 0 outside a test.
+static uint8_t stepTag() { return testOn ? (uint8_t)((int)testId * 10 + testStep + 1) : 0; }
 
 // What a frame on a Blum address is, as far as known: one of the switch's
 // messages, a drive command as Port-Net's library names them, or an empty
@@ -958,6 +1001,18 @@ static void beginExact(uint8_t ch, const uint8_t extra[5]) {
   mode = EXACT;
 }
 
+// Counts the switch's presses; the repeat test also waits for them.
+static void roundPressHeard();
+static void notePress(const talk::Heard &h) {
+  static const uint8_t ID[3] = {(uint8_t)(talk::SWITCH_ID >> 16), (uint8_t)(talk::SWITCH_ID >> 8), (uint8_t)talk::SWITCH_ID};
+  if (h.pipe != 1 || talk::kindOf(h) != talk::K_SWITCH || memcmp(h.payload, ID, 3) != 0) return;
+  bool isNew = presses.note(h);
+  if (h.full && h.len == 14)
+    out.printf("    press counter %02X, held %u ms, battery %u mV; so far %u presses heard, %u missed\n", h.payload[11],
+               rep::heldMs(h.payload), rep::batteryMv(h.payload), presses.heard, presses.missed);
+  if (isNew && testOn) roundPressHeard();
+}
+
 static void handleExact(const uint8_t *raw, uint8_t pipe) {
   if (pipe > 5) return;
   uint8_t addr[5];
@@ -996,7 +1051,7 @@ static void handleExact(const uint8_t *raw, uint8_t pipe) {
       }
     }
   }
-  if (testOn && talkTest) {
+  if (testOn && testId != TEST_CABINET) {
     if (nHeard < MAX_HEARD) heard[nHeard++] = h;
     else heardDropped++;
     if (curDef->kind == cab::STEP_REPLAY && p == 0 && talk::kindOf(h) == talk::K_SWITCH) replayHeardOpen = true;
@@ -1014,6 +1069,7 @@ static void handleExact(const uint8_t *raw, uint8_t pipe) {
   printBlumKind(h.payload, h.n, h.len);
   if (p >= 0) out.printf("  [press %d]", p + 1);
   out.println();
+  if (countOn || (testOn && testId == TEST_REPEAT)) notePress(h);
   endLine();
 }
 
@@ -1029,7 +1085,7 @@ static void exactStep() {
       handleExact(raw, pipe);
     }
   }
-  if (!testOn && millis() - lastReport > 30000) {
+  if (!testOn && !countOn && millis() - lastReport > 30000) {
     lastReport = millis();
     stamp();
     out.printf("still listening on channel %u: %lu frames, %lu damaged\n", exactCh, (unsigned long)exactFrames,
@@ -1047,6 +1103,37 @@ static void cmdExact(uint8_t ch) {
   stamp();
   out.printf("Listening on channel %u (%u MHz) to DD 51 A7 F3 01, 02, 00, 03, 04 and DD 92 DC F4 01 only. "
              "The board never answers. Press the Blum switch.\n", ch, 2400 + ch);
+  endLine();
+}
+
+// ---------- count: the switch's presses, over hours ----------
+// Exact listening on one channel. Byte 11 of the switch's 14-byte frame goes
+// up by one per press, so a jump shows how many presses were not heard, with
+// nobody watching.
+
+static void countReport() {
+  uint32_t min = (millis() - countSince) / 60000;
+  stamp();
+  out.printf("Presses counted on channel %u in %lu h %02lu min: %u heard (%u whole, %u by the 7-byte frame only, %u by "
+             "the 14-byte frame only), %u missed by the switch's own counter.\n", exactCh, (unsigned long)(min / 60),
+             (unsigned long)(min % 60), presses.heard, presses.whole, presses.shortOnly(), presses.longOnly,
+             presses.missed);
+  if (presses.jumps) out.printf("  (the counter jumped %u time(s): a new battery in the switch?)\n", presses.jumps);
+  endLine();
+}
+
+static void cmdCount(uint8_t ch) {
+  idleAll();
+  if (!needModule()) return;
+  uint8_t extra[5];
+  talk::addrFromId(talk::SWITCH_ID, 1, extra);
+  beginExact(ch, extra);
+  presses.clear();
+  countSince = millis();
+  countOn = true;
+  stamp();
+  out.printf("Counting the switch's presses on channel %u. The board only listens. Use the flap as usual, for hours if "
+             "you like, then tap Stop.\n", ch);
   endLine();
 }
 
@@ -1097,8 +1184,9 @@ static void healthCheck(uint32_t now) {
 static void heartbeat(uint32_t now) {
   static uint32_t last = 0;
   if (!testOn && mode != LISTEN && mode != EXACT) { last = now; return; }
-  if (now - last < 60000) return;
+  if (now - last < (countOn ? 3600000UL : 60000UL)) return;   // hourly while counting: the log must last for days
   last = now;
+  if (countOn) countReport();
   stamp();
   out.printf("alive: free memory %u KB, module faults %lu, raw captures %u KB, phones on Wi-Fi %d\n",
              (unsigned)(ESP.getFreeHeap() / 1024), (unsigned long)moduleFaults,
@@ -1181,6 +1269,23 @@ static const cab::StepDef TALK[T_COUNT] = {
    cab::STEP_SUMMARY, cab::RUN_ALWAYS, cab::CH_HOP, cab::RATE_1M, false, 0, 0, {0, 0}, {0, 0}, {nullptr, nullptr}},
 };
 
+// The repeat test: the switch's "close" of 27.12.2026 again and again, with
+// real presses in between, once on a closed flap. At most 10 flap moves.
+#define ROUND_STEP(title, text) \
+  {title, text, cab::STEP_ROUND, cab::RUN_ALWAYS, cab::CH_BEST, cab::RATE_1M, false, 0, 0, {0, 0}, {0, 0}, {nullptr, nullptr}}
+static const cab::StepDef REPEAT[U_COUNT] = {
+  {"Check the module and the board",
+   "Nothing to do. The board checks the radio module, its wiring and its own supply.",
+   cab::STEP_CHECK, cab::RUN_ALWAYS, cab::CH_HOP, cab::RATE_1M, false, 3, 0, {0, 0}, {0, 0}, {nullptr, nullptr}},
+  ROUND_STEP("Replay on the open flap", "Open the flap with the switch when the screen says so."),
+  ROUND_STEP("Replay on the open flap, again", "Open the flap with the switch when the screen says so."),
+  ROUND_STEP("Replay on the closed flap", "Open the flap with the switch, then close it with the switch, each time when "
+             "the screen says so."),
+  ROUND_STEP("Replay on the open flap, last time", "Open the flap with the switch when the screen says so."),
+  {"Summary", "The result is below. Everything stays recorded on the board.",
+   cab::STEP_SUMMARY, cab::RUN_ALWAYS, cab::CH_HOP, cab::RATE_1M, false, 0, 0, {0, 0}, {0, 0}, {nullptr, nullptr}},
+};
+
 // Channel and pipe-0 address of each talk step that listens.
 struct ExactPlan {
   uint8_t ch;
@@ -1232,6 +1337,10 @@ static void testResetResults() {
   replayMoved = -1;
   memset(&rShort, 0, sizeof rShort);
   memset(&rLong, 0, sizeof rLong);
+  presses.clear();
+  qAsked = qAskedHeard = 0;
+  qFresh = qAck = qHigh = false;
+  nSent = nSamples = 0;
 }
 
 static void runCheck() {
@@ -1696,6 +1805,10 @@ static SendResult sendUntilAck(RF24 &r, const uint8_t *payload, uint8_t len, con
       return res;
     }
     if (millis() - t0 >= budgetMs) return res;
+    // The drive listens on 4 and 52 by turns, at a pace nobody has measured. A
+    // pause that changes from round to round keeps the tries from falling into
+    // step with it and missing it every time.
+    if (k % nOrder == nOrder - 1) delay(1 + (k / nOrder) % 5);
   }
 }
 
@@ -1831,7 +1944,9 @@ static void probeReport() {
 
 static void printPlan() {
   stamp();
-  out.printf("Recorded close to replay (from step %d), channel %u, address ", plan.fromStep + 1, plan.ch);
+  if (plan.fromStep < 0) out.print("Message to send: the close press recorded on 27.12.2026, address ");
+  else out.printf("Recorded %s to replay (from step %d), channel %u, address ",
+                  testId == TEST_REPEAT ? "press" : "close", plan.fromStep + 1, plan.ch);
   printHex(plan.addr, 5);
   out.println(":");
   if (plan.withShort) {
@@ -1853,6 +1968,8 @@ static void printSend(const char *what, const SendResult &s) {
   else if (s.acked)
     out.printf("  %s: ACKNOWLEDGED on channel %u, try %u (%u retransmission%s)\n", what, s.ch, s.tries, s.arc,
                s.arc == 1 ? "" : "s");
+  else if (s.tries > cab::NCH)
+    out.printf("  %s: not acknowledged in %u tries over channels 4, 52 and 10\n", what, s.tries);
   else
     out.printf("  %s: not acknowledged (sent on %u channel%s)\n", what, s.tries, s.tries == 1 ? "" : "s");
   endLine();
@@ -1863,6 +1980,46 @@ static void printSend(const char *what, const SendResult &s) {
 // showed that the drive acknowledges this module, a frame left without an
 // acknowledgement there goes once on each other channel. If not, the
 // recorded channel only: then the drive can never get the message twice.
+// budgetMs 0: each frame at most once per channel. Else each frame goes again,
+// cycling over the channels, until acknowledged or budgetMs have passed: only
+// for a drive known to acknowledge this module, where a frame that arrives is
+// acknowledged by one of its 6 tries and so is not handed over twice.
+// Returns false if the module never got a frame out (nothing was sent).
+static bool sendPlan(RF24 &r, bool high, uint8_t *order, int n, uint32_t budgetMs) {
+  memset(&rShort, 0, sizeof rShort);
+  memset(&rLong, 0, sizeof rLong);
+  uint16_t warmFaults = 0;
+  bool ready = setupTxWarm(r, plan.addr, order[0], high, &warmFaults);
+  if (warmFaults) endLine();
+  if (!ready) {
+    out.println("  The module did not get a frame out: the recorded close was not sent.");
+    endLine();
+    return false;
+  }
+  if (plan.withShort) {
+    rShort = budgetMs ? sendUntilAck(r, plan.shortP, plan.shortLen, order, n, budgetMs, nullptr, nullptr)
+                      : sendOncePerChannel(r, plan.shortP, plan.shortLen, order, n);
+    if (rShort.acked) {   // the 14-byte frame goes first where the 7-byte one got through
+      for (int i = 0; i < n; i++)
+        if (order[i] == rShort.ch) { order[i] = order[0]; order[0] = rShort.ch; }
+    }
+    delay(plan.gapMs);
+  }
+  if (!rShort.fault)
+    rLong = budgetMs ? sendUntilAck(r, plan.longP, plan.longLen, order, n, budgetMs, nullptr, nullptr)
+                     : sendOncePerChannel(r, plan.longP, plan.longLen, order, n);
+  if (plan.withShort) printSend("7-byte frame", rShort);
+  if (!rShort.fault) printSend("14-byte frame", rLong);
+  if (rShort.fault || rLong.fault) {
+    moduleFaults++;
+    txFaultExplain();
+    endLine();
+  } else {
+    txHealth(r, rLong.ch);
+  }
+  return true;
+}
+
 static void replaySend() {
   idleAll();
   RF24 *r = listener();
@@ -1878,34 +2035,8 @@ static void replaySend() {
   out.printf("REPLAY: sending the recorded close at %s power on channel %u%s.\n", high ? "high" : "low", plan.ch,
              anyAck ? ", then once on each other channel if it is not acknowledged" : " only");
   endLine();
-  replaySent = true;
-  uint16_t warmFaults = 0;
-  bool ready = setupTxWarm(*r, plan.addr, order[0], high, &warmFaults);
-  if (warmFaults) endLine();
-  if (!ready) {
-    out.println("  The module did not get a frame out: the recorded close was not sent.");
-    endLine();
-    replaySent = false;
-    return;
-  }
-  if (plan.withShort) {
-    rShort = sendOncePerChannel(*r, plan.shortP, plan.shortLen, order, n);
-    if (rShort.acked) {   // the 14-byte frame goes first where the 7-byte one got through
-      for (int i = 0; i < n; i++)
-        if (order[i] == rShort.ch) { order[i] = order[0]; order[0] = rShort.ch; }
-    }
-    delay(plan.gapMs);
-  }
-  if (!rShort.fault) rLong = sendOncePerChannel(*r, plan.longP, plan.longLen, order, n);
-  if (plan.withShort) printSend("7-byte frame", rShort);
-  if (!rShort.fault) printSend("14-byte frame", rLong);
-  if (rShort.fault || rLong.fault) {
-    moduleFaults++;
-    txFaultExplain();
-    endLine();
-  } else {
-    txHealth(*r, rLong.ch);
-  }
+  replaySent = sendPlan(*r, high, order, n, 0);
+  if (!replaySent) return;
   uint8_t extra[5];
   talk::addrFromId(EXACT_PLAN[T_REPLAY].extraId, EXACT_PLAN[T_REPLAY].extraLast, extra);
   beginExact(plan.ch, extra);   // listen again: the drive may say something afterwards
@@ -1990,7 +2121,282 @@ static const char *replayInstruction() {
 
 static void addMark(const char *text);
 
-static bool gateOpen() { return testOn && curDef && curDef->kind == cab::STEP_REPLAY && rState == R_GATE; }
+// ---------- repeat test: rounds ----------
+// Each round is a list of legs (repeat.h). In a press leg the user presses the
+// switch and the board listens on channel 4; in a send leg the board asks, sends
+// after the user's tap, and asks whether the flap moved. Before and after each
+// send it asks the drive for the acknowledgement data of pipe 02, to see
+// whether that data shows the flap's position.
+
+static bool inRound() { return testOn && curDef && curDef->kind == cab::STEP_ROUND; }
+static const rep::RoundDef &roundDef() { return rep::ROUNDS[testStep - U_ROUND1]; }
+static uint8_t legKind() { return roundDef().legs[qLeg]; }
+static const char *pressText() {
+  return legKind() == rep::LEG_CLOSE ? "Press the switch (the flap closes)" : "Press the switch (the flap opens)";
+}
+
+static void setRoundState(RoundState s) {
+  qState = s;
+  qStateMs = millis();
+}
+
+static void roundListen() {
+  uint8_t extra[5];
+  talk::addrFromId(talk::SWITCH_ID, 1, extra);
+  beginExact(4, extra);
+}
+
+static void startLeg(int leg) {
+  qLeg = leg;
+  if (rep::sendLeg(legKind())) {
+    qConfirm = false;
+    setRoundState(Q_GATE);
+    stamp();
+    out.printf("WAITING FOR YOU: check that the flap is %s and nothing is in its way, then tap the button (or press "
+               "BOOT briefly).%s\n", legKind() == rep::LEG_SEND_CLOSED ? "CLOSED" : "OPEN",
+               qLastHeard ? "" : " The board did not hear the last press of the switch.");
+    endLine();
+    return;
+  }
+  qPrompted = qLastHeard = false;
+  setRoundState(Q_PRESS);
+}
+
+static void startRound() {
+  qMoved = -1;
+  qAskedNow = qHeardNow = 0;
+  qTimedOut = qNotSent = qFlapOpen = false;
+  roundListen();
+  startLeg(0);
+}
+
+// A new press of the switch was heard. One that comes late, while the board
+// already asks for the go, still answers the last press asked for.
+static void roundPressHeard() {
+  if (qLastHeard || (qState != Q_PRESS && qState != Q_GATE)) return;
+  qLastHeard = true;
+  qHeardMs = millis();
+  if (qState == Q_GATE) qHeardNow++;
+}
+
+// One-byte frames (no Blum command) to pipe 02, whose acknowledgement carries
+// data. Twice: a receiver loads that data in advance, so the first answer may
+// be from before. The second one counts.
+static void askState(bool open) {
+  idleAll();
+  RF24 *r = listener();
+  uint8_t air[5];
+  talk::addrFromId(talk::LINK_ID, 0x02, air);
+  const uint8_t zero = 0x00;
+  uint8_t ack[32], ackLen = 0;
+  bool got = false;
+  for (int high = 0; high < 2 && !got; high++) {
+    if (!setupTxWarm(*r, air, TX_ORDER[0], high, nullptr)) break;
+    for (int k = 0; k < 2; k++) {
+      if (k) delay(60);
+      SendResult s = sendUntilAck(*r, &zero, 1, TX_ORDER, cab::NCH, STATE_BUDGET_MS, ack, &ackLen);
+      if (s.fault) {
+        moduleFaults++;
+        out.println("  the module stopped answering while asking the drive for its state");
+        txFaultExplain();
+      }
+      got = s.acked;
+      if (!got) break;
+    }
+    if (got) qHigh = high;
+  }
+  qAck = got;
+  stamp();
+  out.printf("Drive's answer on DD 51 A7 F3 02 with the flap %s: ", open ? "OPEN" : "CLOSED");
+  if (!got) out.print("no acknowledgement");
+  else if (!ackLen) out.print("acknowledged, without data");
+  else printHex(ack, ackLen);
+  out.println();
+  endLine();
+  if (got && ackLen && nSamples < rep::MAX_SAMPLES) {
+    rep::Sample &s = samples[nSamples++];
+    memset(&s, 0, sizeof s);
+    s.open = open;
+    s.len = ackLen;
+    memcpy(s.p, ack, ackLen);
+  }
+}
+
+// The message to send: the one of 27.12.2026, or, once the drive has refused
+// that one, the newest press heard whole in this test.
+static bool roundSend() {
+  plan = rep::recordedClose();
+  bool fresh = false;
+  if (qFresh) {
+    talk::Replay p = talk::planReplay(heard, nHeard, true);
+    if (p.ok) { plan = p; fresh = true; }
+  }
+  printPlan();
+  idleAll();
+  RF24 *r = listener();
+  uint8_t order[cab::NCH] = {TX_ORDER[0], TX_ORDER[1], TX_ORDER[2]};
+  bool sent = sendPlan(*r, qHigh || !qAck, order, qAck ? cab::NCH : 1, qAck ? ROUND_BUDGET_MS : 0);
+  roundListen();
+  if (!sent) return false;
+  if (nSent < (int)(sizeof sentLog / sizeof sentLog[0])) {
+    rep::Sent &e = sentLog[nSent++];
+    e.round = (uint8_t)(testStep - U_ROUND1 + 1);
+    e.kind = legKind();
+    e.count = plan.longP[11];
+    e.fresh = fresh;
+    e.acked7 = rShort.acked;
+    e.acked14 = rLong.acked;
+    e.fault = rShort.fault || rLong.fault;
+    e.ch = rLong.ch;
+    e.moved = -1;
+  }
+  return true;
+}
+
+static void endRound() {
+  setRoundState(Q_END);
+  if (!qFlapOpen) return;
+  stamp();
+  out.println("If the flap is open, close it with the switch now.");
+  endLine();
+}
+
+static void roundTick() {
+  uint32_t in = millis() - qStateMs;
+  switch (qState) {
+    case Q_PRESS:
+      if (!qPrompted && in >= Q_PROMPT_MS) {
+        qPrompted = true;
+        stamp();
+        out.printf("PRESS: %s\n", pressText());
+        endLine();
+      }
+      if (qLastHeard ? millis() - qHeardMs < Q_MOVE_MS : in < Q_PROMPT_MS + Q_NO_PRESS_MS) return;
+      qAskedNow++;
+      if (qLastHeard) qHeardNow++;
+      else {
+        stamp();
+        out.println("The board did not hear this press.");
+        endLine();
+      }
+      startLeg(qLeg + 1);
+      return;
+    case Q_GATE:
+      if (qConfirm) {
+        // The user's tap says where the flap is, so the presses asked for were made.
+        qAsked += qAskedNow;
+        qAskedHeard += qHeardNow;
+        qAskedNow = qHeardNow = 0;
+        qFlapOpen = legKind() != rep::LEG_SEND_CLOSED;
+        askState(qFlapOpen);
+        roundListen();
+        setRoundState(Q_SEND);
+      } else if (in >= R_GATE_MS) {
+        qTimedOut = true;
+        qFlapOpen = legKind() != rep::LEG_SEND_CLOSED;
+        stamp();
+        out.println("No tap within 90 s: nothing was sent.");
+        endLine();
+        endRound();
+      }
+      return;
+    case Q_SEND:
+      if (in < Q_SEND_MS) return;
+      qMoved = -1;
+      if (!roundSend()) {
+        qNotSent = true;
+        roundListen();
+        endRound();
+        return;
+      }
+      setRoundState(Q_ASK);
+      stamp();
+      out.println("Did the flap move? Tap The flap moved or It did not move.");
+      endLine();
+      return;
+    case Q_ASK:
+      if (qMoved < 0 && in < Q_ASK_MS) return;
+      if (nSent) sentLog[nSent - 1].moved = (int8_t)qMoved;
+      if (qMoved == 1) qFlapOpen = !qFlapOpen;
+      else if (qMoved < 0) qFlapOpen = true;   // unknown: have the user look
+      setRoundState(Q_AFTER);
+      return;
+    case Q_AFTER: {
+      if (in < Q_AFTER_MS) return;
+      if (qMoved >= 0) {
+        askState(qFlapOpen);
+        roundListen();
+      }
+      if (legKind() == rep::LEG_SEND && qMoved == 0 && rLong.acked && !qFresh) {
+        qFresh = true;
+        stamp();
+        out.println("The drive acknowledged the message of 27.12.2026 but did not act on it. From now on the board "
+                    "sends the newest press it heard instead.");
+        endLine();
+      }
+      bool again = legKind() == rep::LEG_SEND_CLOSED && qMoved == 1;
+      if (again && qLeg + 1 < roundDef().n) startLeg(qLeg + 1);
+      else endRound();
+      return;
+    }
+    case Q_END:
+      if (in >= (qFlapOpen ? Q_END_CLOSE_MS : Q_END_MS)) finishStep();
+      return;
+  }
+}
+
+static long roundLeftMs() {
+  long in = (long)(millis() - qStateMs);
+  switch (qState) {
+    case Q_PRESS:
+      return qLastHeard ? (long)Q_MOVE_MS - (long)(millis() - qHeardMs) : (long)(Q_PROMPT_MS + Q_NO_PRESS_MS) - in;
+    case Q_GATE: return (long)R_GATE_MS - in;
+    case Q_SEND: return (long)Q_SEND_MS - in;
+    case Q_ASK: return (long)Q_ASK_MS - in;
+    case Q_AFTER: return (long)Q_AFTER_MS - in;
+    default: return (long)(qFlapOpen ? Q_END_CLOSE_MS : Q_END_MS) - in;
+  }
+}
+
+static const char *roundInstruction() {
+  switch (qState) {
+    case Q_PRESS: return qLastHeard ? "The board heard the switch. Let the flap finish moving." : curDef->instruction;
+    case Q_GATE:
+      if (legKind() == rep::LEG_SEND_CLOSED)
+        return "Check that the flap is CLOSED and keep clear of it: it may OPEN as soon as you tap. The board sends the "
+               "same close message to see what it does to a closed flap.";
+      if (legKind() == rep::LEG_SEND_AGAIN)
+        return "The flap opened. Keep clear: the board can now send exactly the same message a second time running. It "
+               "may close at once.";
+      return qLastHeard ? "Check that the flap is OPEN and nothing is in its way: it may close as soon as you tap."
+                        : "The board did not hear the switch. If the flap is closed, open it with the switch first. If it "
+                          "is OPEN and nothing is in its way, tap: it may close at once.";
+    case Q_SEND: return "Sending. Keep clear of the flap.";
+    case Q_ASK: return "Sent. Wait a few seconds, then say what the flap did.";
+    case Q_AFTER: return "Thank you. The board asks the drive for its state.";
+    default:
+      if (qFlapOpen) return "If the flap is open, close it with the switch now.";
+      if (qTimedOut || qNotSent) return "Nothing was sent in this step.";
+      return "Done. The next step follows.";
+  }
+}
+
+static const char *roundCount() {
+  switch (qState) {
+    case Q_PRESS: return qLastHeard ? "Press heard" : "Press the switch now";
+    case Q_GATE: return "Waiting for you";
+    case Q_ASK: return "Tap one of the two buttons";
+    case Q_END: return qFlapOpen ? "Close the flap with the switch" : "";
+    default: return "";
+  }
+}
+
+// The board waits for the user's go before it sends a message that can move the flap.
+static bool gateOpen() {
+  if (!testOn || !curDef) return false;
+  return (curDef->kind == cab::STEP_REPLAY && rState == R_GATE) || (inRound() && qState == Q_GATE);
+}
+static uint32_t gateSince() { return inRound() ? qStateMs : rStateMs; }
 
 static void cmdConfirm() {
   if (!gateOpen()) {
@@ -1998,7 +2404,8 @@ static void cmdConfirm() {
     endLine();
     return;
   }
-  rConfirm = true;
+  if (inRound()) qConfirm = true;
+  else rConfirm = true;
   addMark("confirmed: send close");
 }
 
@@ -2234,6 +2641,106 @@ static void printTalkSummary() {
   endLine();
 }
 
+// ---------- repeat test: summary ----------
+
+static void sumSends() {
+  static const char *const WHAT[] = {"", "", "open flap", "closed flap", "open flap, same message twice running"};
+  for (int i = 0; i < nSent; i++) {
+    const rep::Sent &e = sentLog[i];
+    const char *did = e.moved < 0 ? "you did not say what it did"
+                      : e.moved ? (e.kind == rep::LEG_SEND_CLOSED ? "it OPENED" : "it CLOSED") : "it did not move";
+    char ack[48];
+    if (e.fault) snprintf(ack, sizeof ack, "the module failed while sending");
+    else if (e.acked7 && e.acked14) snprintf(ack, sizeof ack, "both frames acknowledged");
+    else snprintf(ack, sizeof ack, "7-byte frame %s, 14-byte frame %s", e.acked7 ? "ok" : "no ack", e.acked14 ? "ok" : "no ack");
+    sumLine("Round %u, %s: %s (%s; %s, counter %02X).", e.round, WHAT[e.kind], did, ack,
+            e.fresh ? "a press heard today" : "message of 27.12.2026", e.count);
+  }
+  if (!nSent) sumLine("No message was sent.");
+}
+
+static void printRepeatSummary() {
+  summaryText = "";
+  out.println();
+  sumLine("=== Repeat test summary ===");
+  if (!sumModule()) return;
+  sumSends();
+
+  // [0] the message of 27.12.2026, [1] a press heard in this test
+  int answered[2] = {0, 0}, closed[2] = {0, 0}, refused[2] = {0, 0};
+  int onClosed = -1, again = -1;
+  bool onClosedAck = false, againAck = false;
+  for (int i = 0; i < nSent; i++) {
+    const rep::Sent &e = sentLog[i];
+    if (e.moved < 0) continue;
+    if (e.kind == rep::LEG_SEND) {
+      answered[e.fresh]++;
+      if (e.moved) closed[e.fresh]++;
+      else if (e.acked14) refused[e.fresh]++;
+    } else if (e.kind == rep::LEG_SEND_CLOSED) { onClosed = e.moved; onClosedAck = e.acked14; }
+    else { again = e.moved; againAck = e.acked14; }
+  }
+  if (answered[0]) {
+    if (closed[0] == answered[0])
+      sumLine("RESULT, old message: the message of 27.12.2026 closed the open flap %d of %d times, with real presses in "
+              "between. The device can keep replaying one recorded message.", closed[0], answered[0]);
+    else if (refused[0])
+      sumLine("RESULT, old message: it closed the open flap %d of %d times; the drive acknowledged it %d time(s) without "
+              "acting. One recorded message is not reliable.", closed[0], answered[0], refused[0]);
+    else
+      sumLine("RESULT, old message: it closed the open flap %d of %d times. The failures were not acknowledged, so the "
+              "radio link failed, not the message: put the board closer and repeat.", closed[0], answered[0]);
+  }
+  if (answered[1])
+    sumLine("RESULT, new message: a press heard in this test closed the open flap %d of %d times.", closed[1], answered[1]);
+  if (onClosed == 1)
+    sumLine("RESULT, closed flap: the message OPENED it. It is a toggle: the device must know that the flap is open "
+            "before it sends.");
+  else if (onClosed == 0 && onClosedAck && !closed[0] && !closed[1])
+    sumLine("RESULT, closed flap: it stayed closed, but the messages did not move an open flap either, so this shows "
+            "nothing.");
+  else if (onClosed == 0 && onClosedAck)
+    sumLine("RESULT, closed flap: it stayed closed, although the drive acknowledged the message. In this one try, "
+            "sending to a closed flap did no harm.");
+  else if (onClosed == 0)
+    sumLine("RESULT, closed flap: it stayed closed, but the message was not acknowledged, so this shows nothing.");
+  if (again == 1)
+    sumLine("RESULT, twice running: the drive acted on exactly the same message twice in a row. The device must not send "
+            "it a second time to be safe: that would move the flap back.");
+  else if (again == 0 && againAck)
+    sumLine("RESULT, twice running: the drive ignored exactly the same message the second time.");
+
+  if (qAsked) {
+    sumLine("Presses: the board heard %d of the %d presses it asked for, on channel 4 alone. By the switch's own counter "
+            "it missed %u.", qAskedHeard, qAsked, presses.missed);
+    if (qAskedHeard == qAsked && !presses.missed)
+      sumLine("So far one module on channel 4 is enough. Count presses, left running for a day, gives a firmer number.");
+    else
+      sumLine("One module on channel 4 misses presses: a second one on channel 52 (CE 22, CSN 23) is worth adding.");
+  }
+  int b = rep::stateByte(samples, nSamples);
+  int seen[2] = {0, 0};
+  for (int i = 0; i < nSamples; i++) seen[samples[i].open]++;
+  if (b >= 0) {
+    uint8_t v[2] = {0, 0};
+    for (int i = 0; i < nSamples; i++) v[samples[i].open] = samples[i].p[b];
+    sumLine("Flap position by radio: YES, it seems. Byte %d of the drive's answer was %02X in all %d readings with the "
+            "flap open and %02X in all %d with it closed.", b, v[1], seen[1], v[0], seen[0]);
+  } else if (b == rep::SB_NONE) {
+    sumLine("Flap position by radio: no. No byte of the drive's answer followed the flap (%d readings open, %d closed; "
+            "all in the log).", seen[1], seen[0]);
+  } else {
+    sumLine("Flap position by radio: not enough answers with data to tell (%d open, %d closed).", seen[1], seen[0]);
+  }
+  sumTxFaults();
+  if (storageOk) {
+    char size[24];
+    sizeText(size, sizeof size, rawBytes + rawLen);
+    sumLine("Files on the board: r%03u.log (everything above) and c%03u.bin (%s of raw captures).", sessionNo, sessionNo, size);
+  }
+  endLine();
+}
+
 static void startStep();
 
 // Moves on to the next step that should run.
@@ -2313,14 +2820,18 @@ static void startStep() {
       beginExact(plan.ch, extra);
       break;
     }
+    case cab::STEP_ROUND:
+      startRound();
+      break;
     default:
-      if (talkTest) printTalkSummary();
+      if (testId == TEST_REPEAT) printRepeatSummary();
+      else if (testId == TEST_TALK) printTalkSummary();
       else printSummary();
       testOn = false;
       testDone = true;
       curDef = nullptr;
       stamp();
-      out.println(talkTest ? "=== Talk test finished ===" : "=== Cabinet test finished ===");
+      out.printf("=== %s test finished ===\n", testId == TEST_REPEAT ? "Repeat" : (testId == TEST_TALK ? "Talk" : "Cabinet"));
       endLine();
       break;
   }
@@ -2357,10 +2868,11 @@ static void testTick(uint32_t now) {
   }
   if (curDef->kind == cab::STEP_PROBE) probeTick(t);
   if (curDef->kind == cab::STEP_REPLAY) replayTick(t);   // ends by itself, not after a fixed time
+  else if (curDef->kind == cab::STEP_ROUND) roundTick();   // likewise
   else if (t >= curDef->seconds * 1000UL) finishStep();
 }
 
-static void startTest(bool talk) {
+static void startTest(TestId id) {
   if (testOn) {
     out.println("A test is already running.");
     endLine();
@@ -2368,20 +2880,21 @@ static void startTest(bool talk) {
   }
   idleAll();
   testResetResults();
-  talkTest = talk;
-  stepList = talk ? TALK : STEPS;
-  stepCount = talk ? (int)T_COUNT : (int)S_COUNT;
+  testId = id;
+  stepList = id == TEST_REPEAT ? REPEAT : (id == TEST_TALK ? TALK : STEPS);
+  stepCount = id == TEST_REPEAT ? (int)U_COUNT : (id == TEST_TALK ? (int)T_COUNT : (int)S_COUNT);
   testOn = true;
   testDone = false;
   testStep = -1;
   stamp();
-  out.println(talk ? "=== Talk test starts ===" : "=== Cabinet test starts ===");
+  out.printf("=== %s test starts ===\n", id == TEST_REPEAT ? "Repeat" : (id == TEST_TALK ? "Talk" : "Cabinet"));
   endLine();
   testAdvance();
 }
 
-static void cmdTest() { startTest(false); }
-static void cmdTalk() { startTest(true); }
+static void cmdTest() { startTest(TEST_CABINET); }
+static void cmdTalk() { startTest(TEST_TALK); }
+static void cmdRepeat() { startTest(TEST_REPEAT); }
 
 static void testStop() {
   idleAll();
@@ -2531,6 +3044,7 @@ static void markMoved(bool moved) {
   else movedNo++;
   if (testOn && curDef && curDef->kind == cab::STEP_REPLAY && rState == R_ASK && replayMoved < 0)
     replayMoved = moved ? 1 : 0;
+  if (inRound() && qState == Q_ASK && qMoved < 0) qMoved = moved ? 1 : 0;
   addMark(text);
 }
 
@@ -2749,7 +3263,7 @@ static void cmdTxTest(bool noWifi) {
 // ---------- commands ----------
 
 static void printHelp() {
-  out.println("Commands: talk, test, skip, confirm, i, scan, watch, sniff [ch|all] [2m], exact [ch], txtest [nowifi], "
+  out.println("Commands: repeat, count [ch], talk, test, skip, confirm, i, scan, watch, sniff [ch|all] [2m], exact [ch], txtest [nowifi], "
               "stop, any, self, m <note>, files, dump <file>, erase");
   endLine();
 }
@@ -2781,12 +3295,20 @@ static void handleCommand(String cmd) {
     return;
   }
   if (testOn) {
-    out.printf("The %s test is running: stop it first (stop), or skip a step (skip).\n", talkTest ? "talk" : "cabinet");
+    out.printf("The %s test is running: stop it first (stop), or skip a step (skip).\n", testName());
     endLine();
     return;
   }
   if (low == "test") cmdTest();
   else if (low == "talk") cmdTalk();
+  else if (low == "repeat") cmdRepeat();
+  else if (low == "count" || low.startsWith("count ")) {
+    String rest = low.substring(5);
+    rest.trim();
+    int ch = rest.length() ? rest.toInt() : 4;
+    if (ch < 0 || ch > 125 || (ch == 0 && rest != "0")) { out.println("count or count <0-125>"); endLine(); }
+    else cmdCount((uint8_t)ch);
+  }
   else if (low == "txtest") cmdTxTest(false);
   else if (low == "txtest nowifi") cmdTxTest(true);
   else if (low == "exact" || low.startsWith("exact ")) {
@@ -2860,11 +3382,19 @@ a{color:var(--acc)}
 <h1>Blum radio check</h1>
 <div id="status">connecting ...</div>
 <section id="intro">
+<h2>Repeat test</h2>
+<p>About 4 minutes. Before you start: close the flap, leave it alone for 10 minutes if it has just moved a lot, put the board within 1 m of the drive with its antenna in the open, and set your phone's auto-lock to 5 minutes or more.</p>
+<p class="mut">The board sends the close message recorded on 27.12.2026 several times, with real presses in between, and once while the flap is closed. It asks you before each one. Press the switch only when the screen says so. At most 10 flap moves, Blum's limit for 10 minutes.</p>
+<p class="mut">The board's LED: green means press the switch, white blinking means it waits for your tap. You should hear a beep when you tap Start; if not, check the silent switch.</p>
+<button id="b-repeat" class="big">Start repeat test</button>
+<h2>Count presses</h2>
+<p class="mut">Leave the board near the cabinet, on a charger, and use the flap as usual, for hours if you like. The board only listens, and counts the presses it heard and missed. The line at the top shows the count; tap Stop at the end. If the board loses power, start again: the log is kept.</p>
+<div class="row"><button data-c="count" data-m="count">Count presses</button><button data-c="stop">Stop</button></div>
 <h2>Talk test</h2>
-<p>About 3 minutes. Before you start: close the flap, put the board within 1 m of the drive with its antenna in the open, keep the switch at hand, and set your phone's auto-lock to 5 minutes or more.</p>
+<p class="mut">Done on 27.12.2026. About 3 minutes. Before you start: close the flap, put the board within 1 m of the drive with its antenna in the open, keep the switch at hand, and set your phone's auto-lock to 5 minutes or more.</p>
 <p class="mut">The board listens to the switch on Blum's own addresses, asks the drive for acknowledgements with one-byte frames that carry no Blum command, then offers to send the switch's recorded close message. It sends that message only after you tap Send close. 8 flap moves, within Blum's limit of 10 per 10 minutes.</p>
 <p class="mut">The board tells you when to act: on this page with a beep, and on its LED (green: press the switch; yellow: push the front; white blinking: waiting for Send close). You should hear a beep when you tap Start; if not, check the silent switch.</p>
-<button id="b-talk" class="big">Start talk test</button>
+<div class="row"><button id="b-talk">Start talk test</button></div>
 <h2>Cabinet test</h2>
 <p class="mut">The first test, about 5 minutes: listening only, on all of Blum's channels.</p>
 <div class="row"><button id="b-test">Start cabinet test</button></div>
@@ -2928,8 +3458,9 @@ function render(){
   const el=Date.now()-recv;
   $('c-step').textContent='Step '+T.n+' of '+T.of+' · '+Math.max(0,Math.ceil((T.left-el)/1000))+' s left';
   $('c-title').textContent=T.title;$('c-cfg').textContent=T.cfg;$('c-instr').textContent=T.instr;
-  $('c-wifi').hidden=!(T.wifiOff&&!ok);$('c-moved').hidden=!T.mv;$('c-gate').hidden=!T.gate;
-  if(T.gate&&!fired.has('g'+T.n)){fired.add('g'+T.n);beep();if(navigator.vibrate)navigator.vibrate(400);}
+  $('c-wifi').hidden=!(T.wifiOff&&!ok);$('c-moved').hidden=!T.mv;$('c-gate').hidden=!T.gate;$('b-send').textContent=T.gl;
+  const gk='g'+T.n+'-'+T.gate;
+  if(T.gate&&!fired.has(gk)){fired.add(gk);beep();if(navigator.vibrate)navigator.vibrate(400);}
   let now=null,next=null;
   for(const p of T.pl){const x=p.d-el;if(x<=0&&x>-2500)now=p;else if(x>0&&(!next||x<next.d-el))next=p;}
   const pr=$('press');
@@ -2944,6 +3475,7 @@ document.querySelectorAll('button[data-c]').forEach(b=>b.addEventListener('click
 function start(c){try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume();beep();}catch(e){}cmd(c);}
 $('b-test').addEventListener('click',()=>start('test'));
 $('b-talk').addEventListener('click',()=>start('talk'));
+$('b-repeat').addEventListener('click',()=>start('repeat'));
 $('b-send').addEventListener('click',()=>cmd('confirm'));
 $('b-moved').addEventListener('click',()=>cmd('moved'));
 $('b-still').addEventListener('click',()=>cmd('notmoved'));
@@ -2977,7 +3509,9 @@ static const char *modeName() {
     case LISTEN:
       if (listenHop) return "sniffall";
       return listenCh == 4 ? "sniff4" : (listenCh == 52 ? "sniff52" : "sniff");
-    case EXACT: return exactCh == 4 ? "exact4" : (exactCh == 52 ? "exact52" : "exact");
+    case EXACT:
+      if (countOn) return "count";
+      return exactCh == 4 ? "exact4" : (exactCh == 52 ? "exact52" : "exact");
     default: return "idle";
   }
 }
@@ -2997,7 +3531,7 @@ static void handleRoot() { server.send(200, "text/html", PAGE_HTML); }
 
 static void handleStatus() {
   char what[96];
-  if (testOn) snprintf(what, sizeof what, "%s test, step %d", talkTest ? "talk" : "cabinet", testStep + 1);
+  if (testOn) snprintf(what, sizeof what, "%s test, step %d", testName(), testStep + 1);
   else switch (mode) {
     case SCAN: snprintf(what, sizeof what, "scanning, sweep %d of %d", scanSweep, scanTarget); break;
     case WATCH: snprintf(what, sizeof what, "watching ch 4/10/52, %lu bursts", (unsigned long)watchEvents); break;
@@ -3005,7 +3539,10 @@ static void handleStatus() {
       if (listenHop) snprintf(what, sizeof what, "sniffing ch 4/10/52, %lu frames", (unsigned long)listenFrames);
       else snprintf(what, sizeof what, "sniffing ch %u, %lu frames", listenCh, (unsigned long)listenFrames);
       break;
-    case EXACT: snprintf(what, sizeof what, "Blum addresses on ch %u, %lu frames", exactCh, (unsigned long)exactFrames); break;
+    case EXACT:
+      if (!countOn) snprintf(what, sizeof what, "Blum addresses on ch %u, %lu frames", exactCh, (unsigned long)exactFrames);
+      else snprintf(what, sizeof what, "counting on ch %u: %u presses heard, %u missed", exactCh, presses.heard, presses.missed);
+      break;
     default: snprintf(what, sizeof what, "idle"); break;
   }
   char rec[40];
@@ -3037,7 +3574,8 @@ static void handleStatus() {
     } else if (curDef->kind == cab::STEP_PROBE) {
       snprintf(cfg, sizeof cfg, "Sending one-byte frames on channels 4, 52 and 10");
     }
-    bool mv = curDef->kind == cab::STEP_PROBE || (replay ? rState == R_ASK : curDef->nPrompts > 0);
+    bool round = inRound();
+    bool mv = curDef->kind == cab::STEP_PROBE || (round ? qState == Q_ASK : (replay ? rState == R_ASK : curDef->nPrompts > 0));
     s += "\"on\":1,\"done\":0,\"n\":";
     s += String(testStep + 1);
     s += ",\"of\":";
@@ -3047,14 +3585,19 @@ static void handleStatus() {
     s += ",\"cfg\":";
     jsonStr(s, cfg);
     s += ",\"instr\":";
-    jsonStr(s, replay ? replayInstruction() : curDef->instruction);
+    jsonStr(s, round ? roundInstruction() : (replay ? replayInstruction() : curDef->instruction));
     s += ",\"left\":";
-    s += String(replay ? replayLeftMs() : (long)curDef->seconds * 1000 - t);
+    s += String(round ? roundLeftMs() : replay ? replayLeftMs() : (long)curDef->seconds * 1000 - t);
     s += ",\"wifiOff\":";
     s += curDef->wifiOff ? "1" : "0";
     s += ",\"gate\":";
-    s += gateOpen() ? "1" : "0";
-    if (replay) {
+    s += gateOpen() ? String(1 + (round ? qLeg : 0)) : String(0);   // a new number at each question of a step
+    s += ",\"gl\":";
+    jsonStr(s, round && legKind() == rep::LEG_SEND_CLOSED ? "Send it to the closed flap" : "Send close");
+    if (round) {
+      s += ",\"cnt\":";
+      jsonStr(s, roundCount());
+    } else if (replay) {
       s += ",\"cnt\":";
       const char *cnt = "";
       if (rState == R_OPEN) cnt = "Next, the board asks you before it sends anything";
@@ -3075,6 +3618,15 @@ static void handleStatus() {
       s += String(curDef->promptKind[i]);
       s += ",\"id\":";
       s += String((testStep + 1) * 10 + i);
+      s += '}';
+    }
+    if (round && qState == Q_PRESS && !qLastHeard) {
+      s += "{\"d\":";
+      s += String((long)Q_PROMPT_MS - (long)(millis() - qStateMs));
+      s += ",\"t\":";
+      jsonStr(s, pressText());
+      s += ",\"k\":0,\"id\":";
+      s += String((testStep + 1) * 10 + qLeg);
       s += '}';
     }
     s += ']';
@@ -3246,7 +3798,7 @@ static void wifiStop() {
 // ---------- LED and button ----------
 
 // green: press the switch now (blinking: in a moment)   yellow: push the front
-// white blinking: waiting for Send close (talk test)
+// white blinking: waiting for Send close (talk and repeat tests)
 // red blink: no module    white flash: frame or signal    purple flash: mark
 // blue blink: listening or watching    cyan: scanning    green blip: idle
 static void setLed(uint8_t r, uint8_t g, uint8_t b) {
@@ -3264,6 +3816,12 @@ static void setLed(uint8_t r, uint8_t g, uint8_t b) {
 // 1: act now, 2: in the next 3 s, 0: neither. kind gets the prompt's kind.
 static int promptState(uint32_t now, uint8_t *kind) {
   if (!testOn || !curDef) return 0;
+  if (inRound()) {
+    if (qState != Q_PRESS || qLastHeard) return 0;
+    int32_t d = (int32_t)(now - qStateMs) - (int32_t)Q_PROMPT_MS;
+    *kind = cab::PROMPT_SWITCH;
+    return d >= 0 && d < 2000 ? 1 : (d < 0 && d >= -3000 ? 2 : 0);
+  }
   int32_t t = (int32_t)(now - stepStartMs);
   for (int i = 0; i < curDef->nPrompts; i++) {
     int32_t d = t - (int32_t)curDef->promptSec[i] * 1000;
@@ -3289,8 +3847,8 @@ static void updateLed(uint32_t now) {
   else setLed(0, (now % 2000) < 80 ? 40 : 0, 0);
 }
 
-// Short press: a mark, or Send close while the talk test waits for it.
-// Held for 2 s: start the talk test, or stop the running test.
+// Short press: a mark, or Send close while a test waits for it.
+// Held for 2 s: start the repeat test, or stop the running test.
 static void readButton(uint32_t now) {
   static bool lastRaw = false, pressed = false, longDone = false;
   static uint32_t changedMs = 0, pressedAt = 0;
@@ -3301,14 +3859,14 @@ static void readButton(uint32_t now) {
     if (pressed) { pressedAt = now; longDone = false; }
     else if (!longDone) {
       // Send close only for a press that began while the board was asking.
-      if (gateOpen() && (int32_t)(pressedAt - rStateMs) >= 0) cmdConfirm();
+      if (gateOpen() && (int32_t)(pressedAt - gateSince()) >= 0) cmdConfirm();
       else addMark("button");
     }
   }
   if (pressed && !longDone && now - pressedAt >= 2000) {
     longDone = true;
     if (testOn) cmdStop();
-    else cmdTalk();
+    else cmdRepeat();
   }
 }
 
@@ -3360,7 +3918,7 @@ void setup() {
   wifiStart();
   cmdInfo();
   printHelp();
-  out.println("Talk test: tap Start on the page, type talk, or hold BOOT for 2 s. Cabinet test: the page or test.");
+  out.println("Repeat test: tap Start on the page, type repeat, or hold BOOT for 2 s. The other tests: the page.");
   endLine();
 }
 

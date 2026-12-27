@@ -6,6 +6,7 @@
 #include "../cabinet.h"
 #include "../esb.h"
 #include "../talk.h"
+#include "../repeat.h"
 
 // A frame as exact listening captures it: the `width` bytes after the address.
 static void exactCapture(const uint8_t addr[5], const uint8_t* pl, int len, int pid, int width, uint8_t* raw) {
@@ -247,6 +248,52 @@ int main() {
     CHECK(talk::planReplay(gap, 2).gapMs == 20);         // gaps are kept between 20 and 200 ms
   }
 
+  // repeat.h: presses heard and missed, from the frames recorded on 27.12.2026.
+  {
+    auto s7 = [](uint32_t ms, uint8_t b5) {
+      const uint8_t p[7] = {0xF4, 0xDC, 0x92, 0x0A, 0x02, b5, 0x00};
+      return heardFrame(ms, 4, p, 7, false, 1);
+    };
+    auto s14 = [](uint32_t ms, uint8_t b5, uint8_t count) {
+      const uint8_t p[14] = {0xF4, 0xDC, 0x92, 0x0B, 0x02, b5, 0x00, 0xDC, 0x00, 0xFC, 0x0B, count, 0x10, 0x00};
+      return heardFrame(ms, 4, p, 14, false, 1);
+    };
+    rep::PressCounter c;
+    c.clear();
+    CHECK(c.note(s7(1000, 0x86)) && !c.note(s14(1090, 0xCE, 0x56)));     // whole
+    CHECK(!c.note(s14(1092, 0xCE, 0x56)) && !c.note(s7(1093, 0x86)));     // the same frames again
+    CHECK(c.heard == 1 && c.whole == 1 && c.missed == 0);
+    CHECK(c.note(s7(9000, 0xC6)) && !c.note(s14(9170, 0x86, 0x59)));      // 57 and 58 not heard
+    CHECK(c.heard == 2 && c.missed == 2);
+    CHECK(c.note(s14(20000, 0x0A, 0x5A)));                                // the 14-byte frame alone
+    CHECK(c.note(s7(30000, 0x0D)));                                       // the 7-byte frame alone (5B)
+    CHECK(c.note(s14(50000, 0x11, 0x5C)));                                // so nothing missed before 5C
+    CHECK(c.heard == 5 && c.whole == 2 && c.longOnly == 2 && c.shortOnly() == 1 && c.missed == 2);
+    CHECK(c.note(s14(60000, 0x12, 0x02)) && c.jumps == 1 && c.missed == 2);   // a new battery
+    c.clear();
+    c.note(s14(0, 1, 0xFF));
+    c.note(s14(9000, 2, 0x01));                                           // over the end of the byte: 00 missed
+    CHECK(c.missed == 1 && c.jumps == 0);
+    talk::Heard h = s14(0, 1, 0x59);
+    CHECK(rep::heldMs(h.payload) == 220 && rep::batteryMv(h.payload) == 3068);
+
+    talk::Replay r = rep::recordedClose();
+    CHECK(r.ok && r.shortLen == 7 && r.longLen == 14 && r.longP[11] == 0x59 && r.addr[0] == 0xDD && r.addr[4] == 0x01);
+    talk::Heard open[2] = {s7(1000, 0x86), s14(1090, 0xCE, 0x56)};
+    CHECK(!talk::planReplay(open, 2).ok && talk::planReplay(open, 2, true).ok);   // open presses only when asked
+
+    int moves = 0;
+    for (auto& rd : rep::ROUNDS) moves += rd.n;
+    CHECK(moves <= 10);
+
+    rep::Sample s[4];
+    std::memset(s, 0, sizeof s);
+    for (int i = 0; i < 4; i++) { s[i].open = i & 1; s[i].len = 7; s[i].p[6] = i & 1 ? 0x10 : 0x01; s[i].p[2] = (uint8_t)i; }
+    CHECK(rep::stateByte(s, 4) == 6 && rep::stateByte(s, 3) == rep::SB_TOO_FEW);
+    s[3].p[6] = 0x01;
+    CHECK(rep::stateByte(s, 4) == rep::SB_NONE);
+  }
+
   if (failures) { std::fprintf(stderr, "%d failure(s)\n", failures); return 1; }
   // Why a send did not finish, from the register image.
   {
@@ -278,6 +325,6 @@ int main() {
     CHECK(strstr(talk::txFaultName(talk::TXF_RESTARTED), "RESTARTED") != nullptr);
   }
 
-  std::puts("esb, cabinet and talk: passed");
+  std::puts("esb, cabinet, talk and repeat: passed");
   return 0;
 }
