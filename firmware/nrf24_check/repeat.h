@@ -56,6 +56,8 @@ static const RoundDef ROUNDS[N_ROUNDS] = {
     {2, {LEG_OPEN, LEG_SEND, 0, 0}},
 };
 
+enum { MOVED_UNSAID = -1, MOVED_NO = 0, MOVED_YES = 1, MOVED_BACK = 2 };
+
 // One message the board sent, and what came of it.
 struct Sent {
   uint8_t round, kind;    // round from 1, LegKind
@@ -63,7 +65,12 @@ struct Sent {
   bool fresh;             // a press heard in this test, not the one of 27.12.2026
   bool acked7, acked14, fault;
   uint8_t ch;             // channel of the 14-byte frame
-  int8_t moved;           // the user's answer: 1 moved, 0 not, -1 none
+  uint16_t tries;         // times the 14-byte frame was handed to the module
+  // The user's answer. MOVED_BACK: the message arrived twice (an
+  // acknowledgement got lost and the board sent again) and a drive that
+  // toggles moved the flap there and back.
+  int8_t moved;
+  bool refused() const { return moved == MOVED_NO && acked14; }
 };
 
 // The switch's frames, as decoded from the recordings of 26 and 27.12.2026:

@@ -1982,8 +1982,9 @@ static void printSend(const char *what, const SendResult &s) {
 // recorded channel only: then the drive can never get the message twice.
 // budgetMs 0: each frame at most once per channel. Else each frame goes again,
 // cycling over the channels, until acknowledged or budgetMs have passed: only
-// for a drive known to acknowledge this module, where a frame that arrives is
-// acknowledged by one of its 6 tries and so is not handed over twice.
+// for a drive known to acknowledge this module. A frame that arrives while all
+// its acknowledgements get lost is then handed over twice: rare, not impossible,
+// so the repeat test's page has a button for a flap that moved and came back.
 // Returns false if the module never got a frame out (nothing was sent).
 static bool sendPlan(RF24 &r, bool high, uint8_t *order, int n, uint32_t budgetMs) {
   memset(&rShort, 0, sizeof rShort);
@@ -2248,6 +2249,7 @@ static bool roundSend() {
     e.acked14 = rLong.acked;
     e.fault = rShort.fault || rLong.fault;
     e.ch = rLong.ch;
+    e.tries = rLong.tries;
     e.moved = -1;
   }
   return true;
@@ -2311,7 +2313,7 @@ static void roundTick() {
       }
       setRoundState(Q_ASK);
       stamp();
-      out.println("Did the flap move? Tap The flap moved or It did not move.");
+      out.println("Did the flap move? Tap The flap moved, It did not move, or It moved and came back.");
       endLine();
       return;
     case Q_ASK:
@@ -2327,7 +2329,7 @@ static void roundTick() {
         askState(qFlapOpen);
         roundListen();
       }
-      if (legKind() == rep::LEG_SEND && qMoved == 0 && rLong.acked && !qFresh) {
+      if (legKind() == rep::LEG_SEND && nSent && sentLog[nSent - 1].refused() && !qFresh) {
         qFresh = true;
         stamp();
         out.println("The drive acknowledged the message of 27.12.2026 but did not act on it. From now on the board "
@@ -2363,16 +2365,18 @@ static const char *roundInstruction() {
     case Q_PRESS: return qLastHeard ? "The board heard the switch. Let the flap finish moving." : curDef->instruction;
     case Q_GATE:
       if (legKind() == rep::LEG_SEND_CLOSED)
-        return "Check that the flap is CLOSED and keep clear of it: it may OPEN as soon as you tap. The board sends the "
-               "same close message to see what it does to a closed flap.";
+        return "Check that the flap is CLOSED; if it is not, press the switch first and let it close. Then keep clear: it "
+               "may OPEN as soon as you tap. The board sends the same close message to see what it does to a closed flap.";
       if (legKind() == rep::LEG_SEND_AGAIN)
         return "The flap opened. Keep clear: the board can now send exactly the same message a second time running. It "
                "may close at once.";
-      return qLastHeard ? "Check that the flap is OPEN and nothing is in its way: it may close as soon as you tap."
+      return qLastHeard ? "Check that the flap is OPEN; if it is not, press the switch first and let it open. Then check that "
+                          "nothing is in its way: it may close as soon as you tap."
                         : "The board did not hear the switch. If the flap is closed, open it with the switch first. If it "
                           "is OPEN and nothing is in its way, tap: it may close at once.";
     case Q_SEND: return "Sending. Keep clear of the flap.";
-    case Q_ASK: return "Sent. Wait a few seconds, then say what the flap did.";
+    case Q_ASK: return "Sent. Wait a few seconds, then say what the flap did. Watch it: if it moves and comes back "
+                             "by itself, tap that button.";
     case Q_AFTER: return "Thank you. The board asks the drive for its state.";
     default:
       if (qFlapOpen) return "If the flap is open, close it with the switch now.";
@@ -2385,7 +2389,7 @@ static const char *roundCount() {
   switch (qState) {
     case Q_PRESS: return qLastHeard ? "Press heard" : "Press the switch now";
     case Q_GATE: return "Waiting for you";
-    case Q_ASK: return "Tap one of the two buttons";
+    case Q_ASK: return "Tap what the flap did";
     case Q_END: return qFlapOpen ? "Close the flap with the switch" : "";
     default: return "";
   }
@@ -2648,6 +2652,7 @@ static void sumSends() {
   for (int i = 0; i < nSent; i++) {
     const rep::Sent &e = sentLog[i];
     const char *did = e.moved < 0 ? "you did not say what it did"
+                      : e.moved == rep::MOVED_BACK ? "it moved and CAME BACK"
                       : e.moved ? (e.kind == rep::LEG_SEND_CLOSED ? "it OPENED" : "it CLOSED") : "it did not move";
     char ack[48];
     if (e.fault) snprintf(ack, sizeof ack, "the module failed while sending");
@@ -2655,6 +2660,9 @@ static void sumSends() {
     else snprintf(ack, sizeof ack, "7-byte frame %s, 14-byte frame %s", e.acked7 ? "ok" : "no ack", e.acked14 ? "ok" : "no ack");
     sumLine("Round %u, %s: %s (%s; %s, counter %02X).", e.round, WHAT[e.kind], did, ack,
             e.fresh ? "a press heard today" : "message of 27.12.2026", e.count);
+    if (e.moved == rep::MOVED_BACK)
+      sumLine("  The 14-byte frame went out %u time(s) until acknowledged: it probably arrived twice, and the drive acted "
+              "on both. Not counted below.", e.tries);
   }
   if (!nSent) sumLine("No message was sent.");
 }
@@ -2672,11 +2680,11 @@ static void printRepeatSummary() {
   bool onClosedAck = false, againAck = false;
   for (int i = 0; i < nSent; i++) {
     const rep::Sent &e = sentLog[i];
-    if (e.moved < 0) continue;
+    if (e.moved < 0 || e.moved == rep::MOVED_BACK) continue;
     if (e.kind == rep::LEG_SEND) {
       answered[e.fresh]++;
       if (e.moved) closed[e.fresh]++;
-      else if (e.acked14) refused[e.fresh]++;
+      else if (e.refused()) refused[e.fresh]++;
     } else if (e.kind == rep::LEG_SEND_CLOSED) { onClosed = e.moved; onClosedAck = e.acked14; }
     else { again = e.moved; againAck = e.acked14; }
   }
@@ -2715,6 +2723,9 @@ static void printRepeatSummary() {
             "it missed %u.", qAskedHeard, qAsked, presses.missed);
     if (qAskedHeard == qAsked && !presses.missed)
       sumLine("So far one module on channel 4 is enough. Count presses, left running for a day, gives a firmer number.");
+    else if (!presses.heard || moduleFaults)
+      sumLine("This says nothing about a second module: %s.", moduleFaults ? "this one failed during the test"
+              : "this one heard no press at all, so look at its place and its wiring first");
     else
       sumLine("One module on channel 4 misses presses: a second one on channel 52 (CE 22, CSN 23) is worth adding.");
   }
@@ -3281,6 +3292,11 @@ static void handleCommand(String cmd) {
   if (low == "m" || low.startsWith("m ")) { addMark(cmd.length() > 2 ? cmd.c_str() + 2 : ""); return; }
   if (low == "moved") { markMoved(true); return; }
   if (low == "notmoved") { markMoved(false); return; }
+  if (low == "movedback") {
+    if (inRound() && qState == Q_ASK && qMoved < 0) qMoved = rep::MOVED_BACK;
+    addMark("the flap moved and came back");
+    return;
+  }
   if (low == "files") { cmdFiles(); return; }
   if (low == "confirm") { cmdConfirm(); return; }
   if (low.startsWith("dump ")) { cmdDump(low.c_str() + 5); return; }
@@ -3408,6 +3424,7 @@ a{color:var(--acc)}
 <p id="c-wifi" class="mut" hidden>The board's Wi-Fi is off on purpose. Keep following the countdown; the page reconnects by itself.</p>
 <div id="c-gate" hidden><button id="b-send" class="big">Send close</button></div>
 <div class="row" id="c-moved"><button id="b-moved">The flap moved</button><button id="b-still">It did not move</button></div>
+<div class="row" id="c-back" hidden><button id="b-back">It moved and came back</button></div>
 <div class="row"><button id="b-skip">Skip this step</button><button id="b-end">Stop the test</button></div>
 </section>
 <section id="sum" hidden><h2>Test result</h2><pre id="sumtext"></pre></section>
@@ -3458,7 +3475,7 @@ function render(){
   const el=Date.now()-recv;
   $('c-step').textContent='Step '+T.n+' of '+T.of+' · '+Math.max(0,Math.ceil((T.left-el)/1000))+' s left';
   $('c-title').textContent=T.title;$('c-cfg').textContent=T.cfg;$('c-instr').textContent=T.instr;
-  $('c-wifi').hidden=!(T.wifiOff&&!ok);$('c-moved').hidden=!T.mv;$('c-gate').hidden=!T.gate;$('b-send').textContent=T.gl;
+  $('c-wifi').hidden=!(T.wifiOff&&!ok);$('c-moved').hidden=!T.mv;$('c-back').hidden=!T.mb;$('c-gate').hidden=!T.gate;$('b-send').textContent=T.gl;
   const gk='g'+T.n+'-'+T.gate;
   if(T.gate&&!fired.has(gk)){fired.add(gk);beep();if(navigator.vibrate)navigator.vibrate(400);}
   let now=null,next=null;
@@ -3479,6 +3496,7 @@ $('b-repeat').addEventListener('click',()=>start('repeat'));
 $('b-send').addEventListener('click',()=>cmd('confirm'));
 $('b-moved').addEventListener('click',()=>cmd('moved'));
 $('b-still').addEventListener('click',()=>cmd('notmoved'));
+$('b-back').addEventListener('click',()=>cmd('movedback'));
 $('b-skip').addEventListener('click',()=>cmd('skip'));
 $('b-end').addEventListener('click',()=>{const b=$('b-end');if(b.dataset.armed){cmd('stop');delete b.dataset.armed;b.textContent='Stop the test';}else{b.dataset.armed=1;b.textContent='Tap again to stop';setTimeout(()=>{delete b.dataset.armed;b.textContent='Stop the test';},4000);}});
 $('b-mark').addEventListener('click',()=>{cmd('m '+($('note').value||'page'));$('note').value='';});
@@ -3607,6 +3625,8 @@ static void handleStatus() {
     }
     s += ",\"mv\":";
     s += mv ? "1" : "0";
+    s += ",\"mb\":";
+    s += round && mv ? "1" : "0";
     s += ",\"pl\":[";
     for (int i = 0; i < curDef->nPrompts; i++) {
       if (i) s += ',';
