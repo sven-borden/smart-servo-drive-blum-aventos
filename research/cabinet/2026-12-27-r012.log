@@ -1,0 +1,160 @@
+Recording to r012.log
+[   2.320 s] Wi-Fi: join "blum-radio" (password blumradio) and open http://192.168.4.1 (Wi-Fi channel 13)
+
+Module A (CE 1, CSN 7): answers, and reports itself as an nRF24L01+ (clones usually report the same).
+================ SPI Configuration ================
+CSN Pin			= 7
+CE Pin			= 1
+SPI Frequency		= 4 Mhz
+================ NRF Configuration ================
+Channel			= 76 (~ 2476 MHz)
+RF Data Rate		= 1 MBPS
+RF Power Amplifier	= PA_MIN
+RF Low Noise Amplifier	= Enabled
+CRC Length		= 16 bits
+Address Length		= 5 bytes
+Static Payload Length	= 32 bytes
+Auto Retry Delay	= 1500 microseconds
+Auto Retry Attempts	= 15 maximum
+Packets lost on
+    current channel	= 0
+Retry attempts made for
+    last transmission	= 0
+Multicast		= Disabled
+Custom ACK Payload	= Disabled
+Dynamic Payloads	= Disabled
+Auto Acknowledgment	= Enabled
+Primary Mode		= TX
+TX address		= 0xE7E7E7E7E7
+Pipe 0 ( open ) bound	= 0xE7E7E7E7E7
+Pipe 1 ( open ) bound	= 0xC2C2C2C2C2
+Pipe 2 (closed) bound	= 0xC3
+Pipe 3 (closed) bound	= 0xC4
+Pipe 4 (closed) bound	= 0xC5
+Pipe 5 (closed) bound	= 0xC6
+
+Module B (CE 22, CSN 23), optional: no answer. No module there, a wiring fault, or no 3.3 V.
+
+The chip type cannot be read from a register: "self" checks how a clone behaves.
+Commands: talk, test, skip, confirm, i, scan, watch, sniff [ch|all] [2m], exact [ch], txtest [nowifi], stop, any, self, m <note>, files, dump <file>, erase
+Talk test: tap Start on the page, type talk, or hold BOOT for 2 s. Cabinet test: the page or test.
+[  85.541 s] phone clock: Sun Dec 27 2026 10:37:04 GMT+0100 (Central European Standard Time)
+[ 167.123 s] === Talk test starts ===
+[ 167.157 s] --- Step 1 of 6: Check the module and the board ---
+[ 167.194 s] Board started after: power-on (normal)
+Module A: answers, reports itself as an nRF24L01+. Wiring check: 0 errors in 252 register reads.
+Data rates: 2 Mbps accepted, 250 kbps accepted.
+Flash: 1420 KB free; recording r012; room for 1024 KB of raw captures.
+Wi-Fi: channel 13, 1 phone(s) connected. Free memory 265 KB.
+[ 170.159 s] --- Step 2 of 6: Listen on channel 4 ---
+[ 170.206 s] Listening on channel 4 to DD 51 A7 F3 01, 02, 00, 03, 04 and DD 92 DC F4 01. The board never answers.
+[ 173.389 s] Raw captures go to c012.bin (up to 1024 KB)
+[ 173.424 s] ch 4 x1  DD 51 A7 F3 01  pid 1  ack-req  len  7  F4 DC 92 0A 02 0E 00  <- switch message 0x0A
+[ 173.483 s] ch 4 x1  DD 51 A7 F3 01  pid 2  ack-req  len 14  F4 DC 92 0B 02 17 00 AA 00 02 0C 54 10 00  <- switch message 0x0B, byte 12 = 0x10
+[ 173.520 s] ch 4 x1  DD 51 A7 F3 01  pid 2  ack-req  len  0  <- empty (an acknowledgement)
+[ 176.161 s] PRESS 1: Press the switch (the flap opens)
+[ 181.935 s] ch 4 x1  DD 51 A7 F3 01  pid 1  ack-req  len  7  F4 DC 92 0A 02 F5 00  <- switch message 0x0A  [press 1]
+[ 182.006 s] ch 4 x1  DD 51 A7 F3 01  pid 2  ack-req  len 14  F4 DC 92 0B 02 9F 00 78 00 00 0C 55 10 00  <- switch message 0x0B, byte 12 = 0x10  [press 1]
+[ 182.047 s] ch 4 x1  DD 51 A7 F3 01  pid 2  ack-req  len  0  <- empty (an acknowledgement)  [press 1]
+[ 187.097 s] Test stopped during step 2.
+[ 197.605 s] === Talk test starts ===
+[ 197.645 s] --- Step 1 of 6: Check the module and the board ---
+[ 197.684 s] Board started after: power-on (normal)
+Module A: answers, reports itself as an nRF24L01+. Wiring check: 0 errors in 252 register reads.
+Data rates: 2 Mbps accepted, 250 kbps accepted.
+Flash: 1420 KB free; recording r012; room for 1024 KB of raw captures.
+Wi-Fi: channel 13, 1 phone(s) connected. Free memory 257 KB.
+[ 200.646 s] --- Step 2 of 6: Listen on channel 4 ---
+[ 200.698 s] Listening on channel 4 to DD 51 A7 F3 01, 02, 00, 03, 04 and DD 92 DC F4 01. The board never answers.
+[ 206.647 s] PRESS 1: Press the switch (the flap opens)
+[ 207.854 s] ch 4 x1  DD 51 A7 F3 01  pid 1  ack-req  len  7  F4 DC 92 0A 02 86 00  <- switch message 0x0A  [press 1]
+[ 207.899 s] ch 4 x1  DD 51 A7 F3 01  pid 1  ack-req  len  0  <- empty (an acknowledgement)  [press 1]
+[ 207.942 s] ch 4 x1  DD 51 A7 F3 01  pid 2  ack-req  len 14  F4 DC 92 0B 02 CE 00 78 00 FE 0B 56 10 00  <- switch message 0x0B, byte 12 = 0x10  [press 1]
+[ 220.729 s] PRESS 2: Press the switch (the flap closes)
+[ 223.002 s] ch 4 x1  DD 51 A7 F3 01  pid 1  ack-req  len  7  F4 DC 92 0A 02 AE 00  <- switch message 0x0A  [press 2]
+[ 223.103 s] ch 4 x1  DD 51 A7 F3 01  pid 2  ack-req  len 14  F4 DC 92 0B 02 A3 00 96 00 00 0C 57 10 00  <- switch message 0x0B, byte 12 = 0x10  [press 2]
+[ 223.132 s] ch 4 x1  DD 51 A7 F3 01  pid 2  ack-req  len  0  <- empty (an acknowledgement)  [press 2]
+[ 234.650 s] Step 2 result (channel 4, Blum's own addresses): 6 whole frames (switch 0x0A: 2, 0x0B: 2, empty: 2, other: 0), 0 cut, 0 damaged
+  press 1: 3 whole frames, 1 of them empty
+  press 2: 3 whole frames, 1 of them empty
+[ 234.678 s] --- Step 3 of 6: Listen on channel 52 ---
+[ 234.716 s] Listening on channel 52 to DD 51 A7 F3 01, 02, 00, 03, 04 and DD 48 0B FC 01. The board never answers.
+[ 240.682 s] PRESS 1: Press the switch (the flap opens)
+[ 254.683 s] PRESS 2: Press the switch (the flap closes)
+[ 255.603 s] ch 52 x1  DD 51 A7 F3 01  pid 1  ack-req  len  7  F4 DC 92 0A 02 C6 00  <- switch message 0x0A  [press 2]
+[ 255.633 s] ch 52 x1  DD 51 A7 F3 01  pid 1  ack-req  len  0  <- empty (an acknowledgement)  [press 2]
+[ 255.774 s] ch 52 x1  DD 51 A7 F3 01  pid 2  ack-req  len 14  F4 DC 92 0B 02 86 00 DC 00 FC 0B 59 10 00  <- switch message 0x0B, byte 12 = 0x10  [press 2]
+[ 255.806 s] ch 52 x1  DD 51 A7 F3 01  pid 2  ack-req  len  0  <- empty (an acknowledgement)  [press 2]
+[ 257.600 s] alive: free memory 262 KB, module faults 0, raw captures 0 KB, phones on Wi-Fi 1
+[ 268.681 s] Step 3 result (channel 52, Blum's own addresses): 4 whole frames (switch 0x0A: 1, 0x0B: 1, empty: 2, other: 0), 0 cut, 0 damaged
+  press 1: 0 whole frames, 0 of them empty
+  press 2: 4 whole frames, 2 of them empty
+[ 268.716 s] --- Step 4 of 6: Push on the front ---
+[ 268.763 s] Listening on channel 52 to DD 51 A7 F3 01, 02, 00, 03, 04 and DD 48 0B FC 02. The board never answers.
+[ 274.720 s] PRESS 1: Push the front (the flap opens)
+[ 276.003 s] ch 52 x1  DD 51 A7 F3 01  pid 2  ack-req  len 14  F4 DC 92 0B 02 0A 00 96 00 FF 0B 5A 10 00  <- switch message 0x0B, byte 12 = 0x10  [press 1]
+[ 276.036 s] ch 52 x1  DD 51 A7 F3 01  pid 2  ack-req  len  0  <- empty (an acknowledgement)  [press 1]
+[ 288.719 s] PRESS 2: Press the switch (the flap closes)
+[ 289.305 s] ch 52 x1  DD 51 A7 F3 01  pid 1  ack-req  len  7  F4 DC 92 0A 02 0D 00  <- switch message 0x0A  [press 2]
+[ 289.342 s] ch 52 x1  DD 51 A7 F3 01  pid 1  ack-req  len  0  <- empty (an acknowledgement)  [press 2]
+[ 302.721 s] Step 4 result (channel 52, Blum's own addresses): 4 whole frames (switch 0x0A: 1, 0x0B: 1, empty: 2, other: 0), 0 cut, 0 damaged
+  press 1: 2 whole frames, 1 of them empty
+  press 2: 2 whole frames, 1 of them empty
+[ 302.762 s] --- Step 5 of 6: Ask the drive for an acknowledgement ---
+[ 304.264 s] probe round 1 (low power) to DD 51 A7 F3 01: ACKNOWLEDGED on channel 4 (try 1, 3 retransmissions)
+[ 304.331 s] probe round 1 (low power) to DD 51 A7 F3 02: ACKNOWLEDGED on channel 4 (try 1, 3 retransmissions), the acknowledgement carried F3 A7 51 B0 02 87 01
+[ 304.412 s] probe round 1 (low power) to DD 48 0B FC 01: no acknowledgement in 14 tries over channels 4, 52 and 10
+[ 304.615 s] probe round 1 (low power) to DD 48 0B FC 02: no acknowledgement in 14 tries over channels 4, 52 and 10
+[ 304.808 s] probe round 1 (low power) to DD 92 DC F4 01: no acknowledgement in 14 tries over channels 4, 52 and 10
+[ 306.763 s] probe round 2 (high power) to DD 51 A7 F3 01: ACKNOWLEDGED on channel 52 (try 2, 3 retransmissions)
+[ 306.843 s] probe round 2 (high power) to DD 51 A7 F3 02: ACKNOWLEDGED on channel 52 (try 2, 4 retransmissions), the acknowledgement carried F3 A7 51 B0 02 87 01
+[ 306.924 s] probe round 2 (high power) to DD 48 0B FC 01: no acknowledgement in 14 tries over channels 4, 52 and 10
+[ 307.117 s] probe round 2 (high power) to DD 48 0B FC 02: no acknowledgement in 14 tries over channels 4, 52 and 10
+[ 307.489 s] probe round 2 (high power) to DD 92 DC F4 01: no acknowledgement in 14 tries over channels 4, 52 and 10
+[ 309.262 s] probe round 3 (low power) to DD 51 A7 F3 01: ACKNOWLEDGED on channel 4 (try 1, 1 retransmission)
+[ 309.311 s] probe round 3 (low power) to DD 51 A7 F3 02: ACKNOWLEDGED on channel 4 (try 1, 1 retransmission), the acknowledgement carried F3 A7 51 B0 02 87 01
+[ 309.363 s] probe round 3 (low power) to DD 48 0B FC 01: no acknowledgement in 14 tries over channels 4, 52 and 10
+[ 309.547 s] probe round 3 (low power) to DD 48 0B FC 02: no acknowledgement in 14 tries over channels 4, 52 and 10
+[ 309.737 s] probe round 3 (low power) to DD 92 DC F4 01: no acknowledgement in 14 tries over channels 4, 52 and 10
+[ 311.764 s] probe round 4 (high power) to DD 51 A7 F3 01: ACKNOWLEDGED on channel 52 (try 2, 3 retransmissions)
+[ 311.831 s] probe round 4 (high power) to DD 51 A7 F3 02: ACKNOWLEDGED on channel 52 (try 5, 2 retransmissions), the acknowledgement carried F3 A7 51 B0 02 87 01
+[ 311.926 s] probe round 4 (high power) to DD 48 0B FC 01: no acknowledgement in 14 tries over channels 4, 52 and 10
+[ 312.105 s] probe round 4 (high power) to DD 48 0B FC 02: no acknowledgement in 14 tries over channels 4, 52 and 10
+[ 312.291 s] probe round 4 (high power) to DD 92 DC F4 01: no acknowledgement in 14 tries over channels 4, 52 and 10
+[ 314.764 s] Step 5 result (acknowledgements, 4 rounds):
+  DD 51 A7 F3 01  link, pipe 01 (the switch's frames go here): acknowledged at low power 2 of 2, at high power 2 of 2 (channel 4: 2, 10: 0, 52: 2; 2.5 retransmissions on average)
+  DD 51 A7 F3 02  link, pipe 02: acknowledged at low power 2 of 2, at high power 2 of 2 (channel 4: 2, 10: 0, 52: 2; 2.5 retransmissions on average)
+  DD 48 0B FC 01  FC 0B 48, pipe 01 (named in the switch's frame): acknowledged at low power 0 of 2, at high power 0 of 2
+  DD 48 0B FC 02  FC 0B 48, pipe 02: acknowledged at low power 0 of 2, at high power 0 of 2
+  DD 92 DC F4 01  F4 DC 92, pipe 01 (the switch's own number): acknowledged at low power 0 of 2, at high power 0 of 2
+[ 314.795 s] --- Step 6 of 6: Replay "close" ---
+[ 314.828 s] Recorded close to replay (from step 3), channel 52, address DD 51 A7 F3 01:
+  7-byte frame  F4 DC 92 0A 02 C6 00
+  then after 171 ms the 14-byte frame  F4 DC 92 0B 02 86 00 DC 00 FC 0B 59 10 00
+[ 317.603 s] alive: free memory 262 KB, module faults 0, raw captures 0 KB, phones on Wi-Fi 1
+[ 320.795 s] PRESS 1: Press the switch (the flap opens)
+[ 330.798 s] WAITING FOR YOU: if the flap is open and nothing is in its way, tap Send close (or press BOOT briefly). The board did not hear the switch this time: check that the flap is open.
+[ 333.677 s] MARK confirmed: send close
+[ 333.720 s] REPLAY: sending the recorded close at low power on channel 52, then once on each other channel if it is not acknowledged.
+[ 333.958 s]   7-byte frame: ACKNOWLEDGED on channel 52, try 1 (0 retransmissions)
+[ 333.996 s]   14-byte frame: ACKNOWLEDGED on channel 52, try 1 (0 retransmissions)
+[ 334.048 s] Did the flap close? Tap The flap moved or It did not move.
+[ 340.129 s] MARK step 6: the flap moved
+
+=== Talk test summary ===
+Module and wiring: OK (0 errors in 252 register reads, no fault during the test).
+Board start: power-on (normal).
+Channel 4, switch presses: 6 whole frames (switch 0x0A: 2, 0x0B: 2, empty: 2, other: 0), 0 cut, 0 damaged.
+Channel 52, switch presses: 4 whole frames (switch 0x0A: 1, 0x0B: 1, empty: 2, other: 0), 0 cut, 0 damaged.
+Addresses heard: DD 51 A7 F3 01 (14). Silent: 02, 00, 03, 04.
+Switch frames in order (type:byte 5): 0A:86 0B:CE 0A:AE 0B:A3 0A:C6 0B:86 0B:0A 0A:0D.
+Byte 12 of the 14-byte frame: 0x10 on open presses, 0x10 on close presses.
+Front push: 1 frame(s) with data on Blum's addresses after the push. Something transmits when the front is pushed, so the final device may learn of front openings by radio.
+Acknowledgements: YES. The drive acknowledged this module on DD 51 A7 F3 01 in 4 of 4 rounds (low power 2 of 2, high power 2 of 2), on channel 4, 52. This clone module can talk to the drive.
+Also acknowledged: DD 51 A7 F3 02 (link, pipe 02), 4 time(s).
+An acknowledgement carried data (link, pipe 02): F3 A7 51 B0 02 87 01.
+Replay: sent the close recorded in step 3 (7-byte frame acknowledged on channel 52, 14-byte frame acknowledged on channel 52).
+RESULT: the flap closed on the replayed message. The drive accepts a recorded close press, so the auto-close device can work by replaying it. Next: check that it keeps working after more real presses (byte 5 changes at every frame).
+You reported: the flap moved 1 time(s), did not move 0 time(s).
+Files on the board: r012.log (everything above) and c012.bin (800 bytes of raw captures).
+[ 352.242 s] === Talk test finished ===
