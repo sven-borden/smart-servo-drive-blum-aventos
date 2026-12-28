@@ -21,13 +21,14 @@ export function cookieOpens(value: string | undefined, hash: string, now = Date.
   return given.length === wanted.length && timingSafeEqual(given, wanted) && Number(until) > now;
 }
 
-// 10 wrong passphrases in 15 minutes per address, 60 from everywhere.
+// 10 wrong passphrases in 15 minutes per address. 600 from everywhere: high,
+// because at that number the owner is locked out too.
 const WINDOW = 15 * 60_000;
 export class Limiter {
   #wrong: { from: string; at: number }[] = [];
   blocked(from: string, now = Date.now()): boolean {
     this.#wrong = this.#wrong.filter((w) => now - w.at < WINDOW);
-    return this.#wrong.length >= 60 || this.#wrong.filter((w) => w.from === from).length >= 10;
+    return this.#wrong.length >= 600 || this.#wrong.filter((w) => w.from === from).length >= 10;
   }
   wrong(from: string, now = Date.now()): void {
     this.#wrong.push({ from, at: now });
@@ -36,7 +37,17 @@ export class Limiter {
 
 /** The visitor's address: the last hop of X-Forwarded-For, which the proxy writes itself. */
 export function visitor(headers: Headers, socket: string): string {
-  return headers.get("x-forwarded-for")?.split(",").at(-1)?.trim() || socket;
+  return network(headers.get("x-forwarded-for")?.split(",").at(-1)?.trim() || socket);
+}
+
+/** An IPv6 connection has a whole /64 of addresses to choose from, so it counts as one. */
+function network(address: string): string {
+  const v4 = /^::ffff:([\d.]+)$/i.exec(address)?.[1];
+  if (v4 || !address.includes(":")) return v4 ?? address;
+  const [left = [], right] = address.split("::").map((part) => part.split(":").filter(Boolean));
+  const gap = right ? Math.max(0, 8 - left.length - right.length) : 0;
+  const groups = [...left, ...Array<string>(gap).fill("0"), ...(right ?? [])];
+  return groups.slice(0, 4).map((group) => parseInt(group, 16).toString(16)).join(":");
 }
 
 /** True for a form sent from another website. */

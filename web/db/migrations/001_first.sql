@@ -7,6 +7,8 @@ create table boards (
   created_at    timestamptz not null default now(),
   rev           integer     not null default 0,     -- number of the settings; 0: the board has not told its own yet
   board_rev     integer     not null default 0,     -- the number the board last had
+  edit_boot     bigint,                             -- the last change made on the board that was taken:
+  edit_number   integer,                            -- its boot, and its number within it
   buzzer        boolean     not null default false,
   warn_s        integer     not null default 5 check (warn_s between 3 and 60),
   last_seen     timestamptz,
@@ -25,6 +27,7 @@ create table flaps (
   auto_close  boolean     not null,
   delay_s     integer     not null check (delay_s between 60 and 3600),
   state       text        not null,
+  trouble     integer     not null default 0,       -- 1: the drive does not answer, 2: neither open nor closed
   state_since timestamptz not null,
   closes_at   timestamptz,                          -- when the warning comes, if one is coming
   answered_at timestamptz,                          -- the drive's last answer

@@ -7,7 +7,9 @@ export const WARN = { min: 3, max: 60 } as const;
 export const NAME_BYTES = 23;
 
 const flag = z.union([z.literal(0), z.literal(1)]).transform((v) => v === 1);
-const count = z.number().int().min(0).max(2_147_483_647);
+const MOST = 2_147_483_647;   // what an integer column holds
+const count = z.number().int().min(0).max(MOST);
+const number = z.number().int().min(-MOST).max(MOST);
 
 export const message = z.object({
   fw: z.string().max(20),
@@ -15,23 +17,25 @@ export const message = z.object({
   up: count,
   rev: count,
   dirty: flag,
+  edit: count.optional(),   // which change made it dirty; firmware 1.0.0 does not say
   module: flag,
   faults: count,
   buzzer: flag,
   warn: z.number().int().min(WARN.min).max(WARN.max),
-  rssi: z.number().int().optional(),
-  channel: z.number().int().optional(),
+  rssi: number.optional(),
+  channel: number.optional(),
   flaps: z
     .array(
       z.object({
         id: z.string().regex(/^[0-9A-F]{6}$/),
         name: z.string().max(NAME_BYTES),
         state: z.enum(["unknown", "closed", "open", "warning", "closing", "blocked"]),
+        trouble: z.number().int().min(0).max(2).default(0),
         auto: flag,
         delay: z.number().int().min(DELAY.min).max(DELAY.max),
         for: count,
-        left: z.number().int().min(-1),
-        asked: z.number().int().min(-1),
+        left: number.min(-1),
+        asked: number.min(-1),
         ears: flag,
         heard: count,
         missed: count,
@@ -45,7 +49,7 @@ export const message = z.object({
         ago: count,
         flap: z.string().regex(/^([0-9A-F]{6})?$/),
         kind: z.string().regex(/^[a-z_]{1,20}$/),
-        value: z.number().int(),
+        value: number,
       }),
     )
     .max(100),

@@ -47,7 +47,8 @@ beside it.
 
 The settings of the board go to the site first. After that the last change wins,
 wherever it was made. If both sides were changed between two calls, the board's
-stay.
+stay. A page saves only the fields that were changed on it, so one left open
+since yesterday undoes nothing.
 
 ## Working on it
 
@@ -71,7 +72,7 @@ computer, against it. That last one needs a C++ compiler.
 ## Who can get in
 
 One passphrase opens the site for 180 days on a browser. Ten wrong tries from one
-address close the door for 15 minutes. A new passphrase logs every browser out.
+address, or one IPv6 connection, close the door to it for 15 minutes. A new passphrase logs every browser out.
 The board has a key of its own, of which the database keeps only the hash; "Make
 a new key" ends the old one.
 

@@ -2,22 +2,34 @@
 import Page from "../layouts/Page.astro";
 import { boards, flaps, setBoard, setFlap } from "../lib/store.ts";
 import { boardName, DELAY, WARN } from "../lib/sync.ts";
-import { ago, detail, silent, STATE } from "../lib/words.ts";
+import { ago, detail, silent, status } from "../lib/words.ts";
 
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   const board = Number(form.get("board"));
+  // The page may have been open since yesterday: only what was changed on it counts.
+  const was = new URLSearchParams(String(form.get("was") ?? ""));
+  const changed = (field: string) => !form.has("was") || form.get(field) !== was.get(field);
   if (form.has("flap")) {
     const id = String(form.get("flap"));
     const delay = Math.round(Number(form.get("minutes")) * 60);
-    const name = boardName(String(form.get("name") ?? "")) || "Flap";
-    if (Number.isInteger(board) && delay >= DELAY.min && delay <= DELAY.max) await setFlap(board, id, name, form.has("auto"), delay);
+    if (Number.isInteger(board) && delay >= DELAY.min && delay <= DELAY.max)
+      await setFlap(board, id, {
+        name: changed("name") ? boardName(String(form.get("name") ?? "")) || "Flap" : undefined,
+        autoClose: changed("auto") ? form.has("auto") : undefined,
+        delayS: changed("minutes") ? delay : undefined,
+      });
   } else {
     const warn = Math.round(Number(form.get("warn")));
-    if (Number.isInteger(board) && warn >= WARN.min && warn <= WARN.max) await setBoard(board, form.has("buzzer"), warn);
+    if (Number.isInteger(board) && warn >= WARN.min && warn <= WARN.max)
+      await setBoard(board, { buzzer: changed("buzzer") ? form.has("buzzer") : undefined, warnS: changed("warn") ? warn : undefined });
   }
   return Astro.redirect("/", 303);
 }
+
+const minutes = (seconds: number) => String(Math.round((seconds / 60) * 100) / 100);
+const fields = (values: Record<string, string>, tick: string, ticked: boolean) =>
+  new URLSearchParams(ticked ? { ...values, [tick]: "on" } : values).toString();
 
 const now = new Date();
 const [allBoards, allFlaps] = await Promise.all([boards(), flaps()]);
@@ -70,7 +82,7 @@ const [allBoards, allFlaps] = await Promise.all([boards(), flaps()]);
             )}
           </div>
           {own.map((flap) => {
-            const state = STATE[flap.state];
+            const state = status(flap);
             const id = `${board.id}-${flap.id}`;
             return (
               <section class="panel" aria-labelledby={`name-${id}`}>
@@ -85,9 +97,10 @@ const [allBoards, allFlaps] = await Promise.all([boards(), flaps()]);
                 <p class="muted" data-live={`detail-${id}`}>
                   {lost ? "" : detail(flap, now)}
                 </p>
-                <form class="settings" method="post">
+                <form class="settings" method="post" autocomplete="off">
                   <input type="hidden" name="board" value={board.id} />
                   <input type="hidden" name="flap" value={flap.id} />
+                  <input type="hidden" name="was" value={fields({ name: flap.name, minutes: minutes(flap.delay_s) }, "auto", flap.auto_close)} />
                   <label class="bc-check wide">
                     <input type="checkbox" name="auto" checked={flap.auto_close} />
                     Close it by itself
@@ -102,7 +115,7 @@ const [allBoards, allFlaps] = await Promise.all([boards(), flaps()]);
                     <label class="bc-field__label" for={`d-${id}`}>
                       After, in minutes
                     </label>
-                    <input class="bc-input" id={`d-${id}`} name="minutes" type="number" min={DELAY.min / 60} max={DELAY.max / 60} step="any" value={Math.round((flap.delay_s / 60) * 100) / 100} required />
+                    <input class="bc-input" id={`d-${id}`} name="minutes" type="number" min={DELAY.min / 60} max={DELAY.max / 60} step="any" value={minutes(flap.delay_s)} required />
                   </div>
                   <div class="wide">
                     <button class="bc-btn bc-btn--secondary">Save</button>
@@ -117,8 +130,9 @@ const [allBoards, allFlaps] = await Promise.all([boards(), flaps()]);
                 Warning before a flap closes
               </h2>
               <p class="muted">The board’s light blinks. Its button keeps the flap open for the whole time again.</p>
-              <form class="settings" method="post">
+              <form class="settings" method="post" autocomplete="off">
                 <input type="hidden" name="board" value={board.id} />
+                <input type="hidden" name="was" value={fields({ warn: String(board.warn_s) }, "buzzer", board.buzzer)} />
                 <label class="bc-check wide">
                   <input type="checkbox" name="buzzer" checked={board.buzzer} />
                   Sound the buzzer too, once it is fitted

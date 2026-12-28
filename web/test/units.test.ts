@@ -1,10 +1,12 @@
 // The parts that need neither a server nor a database.
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { cookieOpens, cookieValue, crossSite, Limiter, nextPath, visitor } from "../src/lib/gate.ts";
 import { hashPassphrase, isPassphrase } from "../src/lib/passphrase.mjs";
 import { boardName, reply } from "../src/lib/sync.ts";
-import { clashes, detail, time } from "../src/lib/words.ts";
+import { clashes, detail, status, time } from "../src/lib/words.ts";
 import type { Flap } from "../src/lib/store.ts";
 
 test("the passphrase", () => {
@@ -29,11 +31,18 @@ test("wrong passphrases are counted per address and altogether", () => {
   const limiter = new Limiter();
   for (let i = 0; i < 10; i++) limiter.wrong("a", 0);
   assert.ok(limiter.blocked("a", 1) && !limiter.blocked("b", 1));
-  for (let i = 0; i < 50; i++) limiter.wrong(`x${i}`, 0);
+  for (let i = 0; i < 100; i++) limiter.wrong(`x${i}`, 0);
+  assert.ok(!limiter.blocked("b", 1), "a hundred addresses do not lock the owner out");
+  for (let i = 0; i < 490; i++) limiter.wrong(`x${i}`, 0);
   assert.ok(limiter.blocked("b", 1));
   assert.ok(!limiter.blocked("a", 16 * 60_000));
   assert.equal(visitor(new Headers({ "x-forwarded-for": "1.1.1.1, 2.2.2.2" }), "3.3.3.3"), "2.2.2.2");
   assert.equal(visitor(new Headers(), "3.3.3.3"), "3.3.3.3");
+  assert.equal(visitor(new Headers(), "::ffff:3.3.3.3"), "3.3.3.3");
+  assert.equal(visitor(new Headers(), "2001:db8:0:1::5"), "2001:db8:0:1");
+  assert.equal(visitor(new Headers(), "2001:DB8::1:aaaa:bbbb:cccc:dddd"), "2001:db8:0:1", "one connection, however its addresses are written");
+  assert.equal(visitor(new Headers(), "::1"), "0:0:0:0");
+  assert.ok(visitor(new Headers({ "x-forwarded-for": "1:2:3:4:5:6:7:8:9::a" }), ""));
 });
 
 test("forms from other websites", () => {
@@ -66,5 +75,17 @@ test("the words", () => {
   const flap = { state: "open", state_since: new Date(now.getTime() - 60_000), closes_at: new Date(now.getTime() + 240_000) } as Flap;
   assert.equal(detail(flap, now), "Open for 1 min. Closes in 4 min.");
   assert.equal(detail({ ...flap, closes_at: null }, now), "Open for 1 min. It stays open.");
+  assert.equal(status({ ...flap, trouble: 0 }).word, "Open");
+  assert.equal(status({ ...flap, trouble: 1 }).word, "The drive does not answer");
+  assert.match(detail({ ...flap, trouble: 2 }, now), /does not close it/);
   assert.deepEqual([1, 6, 7, 11, 13].map(clashes), [true, false, true, true, false]);
+});
+
+test("the server ends when it is told to", async () => {
+  const exit = fileURLToPath(new URL("../docker/exit.mjs", import.meta.url));
+  const child = spawn(process.execPath, ["--import", exit, "-e", "console.log('up'); setInterval(() => {}, 1000)"], { stdio: ["ignore", "pipe", "inherit"] });
+  await new Promise((resolve) => child.stdout.once("data", resolve));
+  const ended = new Promise((resolve) => child.once("exit", (code, signal) => resolve([code, signal])));
+  child.kill("SIGTERM");
+  assert.deepEqual(await ended, [0, null], "by itself, not only because the system ends it");
 });

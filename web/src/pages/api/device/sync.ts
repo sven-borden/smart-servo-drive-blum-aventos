@@ -11,7 +11,7 @@ export const POST: APIRoute = async ({ request }) => {
   if (!key) return plain("no key\n", 401);
   const body = message.safeParse(await request.json().catch(() => undefined));
   if (!body.success) {
-    console.warn("flaps: a board's message was not understood:", body.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; "));
+    console.warn("flaps: a board's message was not understood:", body.error.issues.slice(0, 5).map((i) => `${i.path.join(".")} ${i.message}`).join("; "));
     return plain("not understood\n", 400);
   }
   const answer = await sync(key, body.data);

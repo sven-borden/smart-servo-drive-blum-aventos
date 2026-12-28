@@ -16,6 +16,9 @@ export function db(): pg.Pool {
 
 async function transaction<T>(work: (c: pg.PoolClient) => Promise<T>): Promise<T> {
   const client = await db().connect();
+  // Without this, a connection that breaks between two queries ends the whole server.
+  const lost = (error: Error) => console.error("flaps: database connection lost:", error.message);
+  client.on("error", lost);
   try {
     await client.query("begin");
     const result = await work(client);
@@ -25,6 +28,7 @@ async function transaction<T>(work: (c: pg.PoolClient) => Promise<T>): Promise<T
     await client.query("rollback").catch(() => {});
     throw error;
   } finally {
+    client.off("error", lost);
     client.release();
   }
 }
@@ -52,6 +56,7 @@ export interface Flap {
   auto_close: boolean;
   delay_s: number;
   state: Message["flaps"][number]["state"];
+  trouble: number;
   state_since: Date;
   closes_at: Date | null;
   answered_at: Date | null;
@@ -99,21 +104,31 @@ export async function removeBoard(boardId: number): Promise<void> {
 
 // ---------- settings ----------
 
-export async function setBoard(boardId: number, buzzer: boolean, warnS: number): Promise<void> {
+// What is undefined stays as it is.
+
+export async function setBoard(boardId: number, change: { buzzer?: boolean | undefined; warnS?: number | undefined }): Promise<void> {
   await db().query(
-    "update boards set buzzer = $2, warn_s = $3, rev = rev + 1 where id = $1 and rev > 0 and (buzzer, warn_s) is distinct from ($2::boolean, $3::integer)",
-    [boardId, buzzer, warnS],
+    `update boards set buzzer = coalesce($2, buzzer), warn_s = coalesce($3, warn_s), rev = rev + 1
+     where id = $1 and rev > 0 and (buzzer, warn_s) is distinct from (coalesce($2::boolean, buzzer), coalesce($3::integer, warn_s))`,
+    [boardId, change.buzzer, change.warnS],
   );
 }
-export async function setFlap(boardId: number, id: string, name: string, autoClose: boolean, delayS: number): Promise<void> {
+export async function setFlap(
+  boardId: number,
+  id: string,
+  change: { name?: string | undefined; autoClose?: boolean | undefined; delayS?: number | undefined },
+): Promise<void> {
+  // The board's row is locked first, as in sync(): in the other order the two could wait for each other.
   await db().query(
-    `with changed as (
-       update flaps set name = $3, auto_close = $4, delay_s = $5
-       where board_id = $1 and id = $2 and removed_at is null
-         and (name, auto_close, delay_s) is distinct from ($3::text, $4::boolean, $5::integer)
+    `with board as materialized (select id from boards where id = $1 for update),
+     changed as (
+       update flaps f set name = coalesce($3, name), auto_close = coalesce($4, auto_close), delay_s = coalesce($5, delay_s)
+       from board where f.board_id = board.id and f.id = $2 and removed_at is null
+         and (name, auto_close, delay_s) is distinct from
+             (coalesce($3::text, name), coalesce($4::boolean, auto_close), coalesce($5::integer, delay_s))
        returning board_id)
      update boards set rev = rev + 1 where id in (select board_id from changed)`,
-    [boardId, id, name, autoClose, delayS],
+    [boardId, id, change.name, change.autoClose, change.delayS],
   );
 }
 
@@ -123,34 +138,42 @@ export async function setFlap(boardId: number, id: string, name: string, autoClo
 export async function sync(key: string, m: Message): Promise<string | undefined> {
   return transaction(async (c) => {
     // The lock keeps two exchanges, or an exchange and a change on the site, in line.
-    const { rows } = await c.query<{ id: number; rev: number }>("select id, rev from boards where key_hash = $1 for update", [keyHash(key)]);
+    const { rows } = await c.query<{ id: number; rev: number; taken: boolean }>(
+      "select id, rev, coalesce(edit_boot = $2 and edit_number = $3, false) as taken from boards where key_hash = $1 for update",
+      [keyHash(key), m.boot, m.edit],
+    );
     const board = rows[0];
     if (!board) return undefined;
 
-    // Settings changed on the board win, and those of a board met for the first time.
-    const boardWins = m.dirty || board.rev === 0;
+    // Settings changed on the board win, and those of a board met for the first
+    // time. A change that was taken already comes again if the answer got lost:
+    // by then the site's may be newer.
+    const boardWins = (m.dirty && !board.taken) || board.rev === 0;
     await c.query(
       `update boards set last_seen = now(), started_at = now() - make_interval(secs => $2), firmware = $3, module_ok = $4,
          module_faults = $5, wifi_dbm = $6, wifi_channel = $7, board_rev = $8 where id = $1`,
       [board.id, m.up, m.fw, m.module, m.faults, m.rssi ?? null, m.channel ?? null, m.rev],
     );
     if (boardWins)
-      await c.query("update boards set buzzer = $2, warn_s = $3, rev = greatest(rev, $4) + 1 where id = $1", [board.id, m.buzzer, m.warn, m.rev]);
+      await c.query(
+        "update boards set buzzer = $2, warn_s = $3, rev = greatest(rev, $4) + 1, edit_boot = $5, edit_number = $6 where id = $1",
+        [board.id, m.buzzer, m.warn, m.rev, m.boot, m.edit],
+      );
 
     for (const flap of m.flaps) {
       await c.query(
-        `insert into flaps as f (board_id, id, name, auto_close, delay_s, state, state_since, closes_at, answered_at, listened, heard, missed)
+        `insert into flaps as f (board_id, id, name, auto_close, delay_s, state, state_since, closes_at, answered_at, listened, heard, missed, trouble)
          values ($1, $2, $3, $4, $5, $6, now() - make_interval(secs => $7),
            case when $8 >= 0 then now() + make_interval(secs => $8) end,
-           case when $9 >= 0 then now() - make_interval(secs => $9) end, $10, $11, $12)
+           case when $9 >= 0 then now() - make_interval(secs => $9) end, $10, $11, $12, $14)
          on conflict (board_id, id) do update set
            name = case when $13 then excluded.name else f.name end,
            auto_close = case when $13 then excluded.auto_close else f.auto_close end,
            delay_s = case when $13 then excluded.delay_s else f.delay_s end,
            state = excluded.state, state_since = excluded.state_since, closes_at = excluded.closes_at,
-           answered_at = excluded.answered_at, listened = excluded.listened, heard = excluded.heard, missed = excluded.missed,
+           answered_at = excluded.answered_at, listened = excluded.listened, heard = excluded.heard, missed = excluded.missed, trouble = excluded.trouble,
            removed_at = null`,
-        [board.id, flap.id, boardName(flap.name) || flap.id, flap.auto, flap.delay, flap.state, flap.for, flap.left, flap.asked, flap.ears, flap.heard, flap.missed, boardWins],
+        [board.id, flap.id, boardName(flap.name) || flap.id, flap.auto, flap.delay, flap.state, flap.for, flap.left, flap.asked, flap.ears, flap.heard, flap.missed, boardWins, flap.trouble],
       );
     }
     await c.query("update flaps set removed_at = now() where board_id = $1 and removed_at is null and not (id = any($2))", [

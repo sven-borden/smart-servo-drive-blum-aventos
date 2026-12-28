@@ -18,7 +18,7 @@ export function ago(from: Date, now = new Date()): string {
 /** The board speaks every 30 s; after 2 minutes something is wrong. */
 export const silent = (board: Board, now = new Date()) => !board.last_seen || now.getTime() - board.last_seen.getTime() > 120_000;
 
-export const STATE: Record<Flap["state"], { word: string; kind: "success" | "warning" | "info" }> = {
+const STATE: Record<Flap["state"], { word: string; kind: "success" | "warning" | "info" }> = {
   unknown: { word: "Asking the drive", kind: "info" },
   closed: { word: "Closed", kind: "success" },
   open: { word: "Open", kind: "info" },
@@ -27,7 +27,19 @@ export const STATE: Record<Flap["state"], { word: string; kind: "success" | "war
   blocked: { word: "Did not close", kind: "warning" },
 };
 
+/** A drive that says nothing useful matters more than what was last known. */
+const lost = (flap: Flap) => flap.trouble > 0 && flap.state !== "blocked";
+
+export function status(flap: Flap): (typeof STATE)[Flap["state"]] {
+  if (!lost(flap)) return STATE[flap.state];
+  return { word: flap.trouble === 1 ? "The drive does not answer" : "Neither open nor closed", kind: "warning" };
+}
+
 export function detail(flap: Flap, now = new Date()): string {
+  if (lost(flap))
+    return flap.trouble === 1
+      ? "The board cannot close it. Check that the drive has power and that the board is close enough."
+      : "The board does not close it. Move it with its switch.";
   if (flap.state === "blocked") return "Something kept it from closing. Close it with its switch.";
   if (flap.state === "closed") return `Since ${ago(flap.state_since, now)}.`;
   if (flap.state !== "open") return "";

@@ -17,6 +17,15 @@ test("the site", { skip: !url && "TEST_DATABASE_URL is not set" }, async (t) => 
   let key = "";
   const sync = (body: unknown, k = key) =>
     fetch(`${s.site}/api/device/sync`, { method: "POST", headers: { authorization: `Bearer ${k}`, "content-type": "application/json" }, body: JSON.stringify(body) });
+  /** Waits until a query of the site waits for a lock; returns its process. */
+  const waiting = async (): Promise<number> => {
+    for (let i = 0; i < 100; i++) {
+      const { rows } = await s.db.query("select pid from pg_stat_activity where wait_event_type = 'Lock' and pg_backend_pid() = any(pg_blocking_pids(pid))");
+      if (rows[0]) return rows[0].pid;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    throw new Error("nothing waits");
+  };
   const line = async (r: Response, start: string) => (await r.text()).split("\n").find((l) => l.startsWith(start))?.slice(start.length);
 
   await t.test("shows nothing without the passphrase", async () => {
@@ -98,6 +107,74 @@ test("the site", { skip: !url && "TEST_DATABASE_URL is not set" }, async (t) => 
     assert.match(text, /rev 4\n/);
     assert.match(text, /set warn 20\n/);
     assert.match(text, /delay 600\n/);
+  });
+
+  await t.test("takes it once, even if the answer got lost", async () => {
+    const m = message({ rev: 4, dirty: 1, boot: 90, edit: 3, warn: 21 });
+    assert.match(await (await sync(m)).text(), /rev 5\n/);
+    const { rows } = await s.db.query("select id from boards");
+    await s.send("/", { board: String(rows[0].id), warn: "30" });
+    const again = await (await sync(m)).text();
+    assert.match(again, /rev 6\n/);
+    assert.match(again, /set warn 30\n/, "what was changed on the site meanwhile stays");
+    assert.match(await (await sync(message({ rev: 6, dirty: 1, boot: 90, edit: 4, warn: 22 }))).text(), /set warn 22\n/, "the next change counts");
+  });
+
+  await t.test("saves only what was changed on the page", async () => {
+    const page = await (await s.visit("/")).text();
+    const was = [...page.matchAll(/name="was" value="([^"]*)"/g)].map((m) => m[1]!.replaceAll("&amp;", "&"));
+    assert.equal(was.length, 2);
+    const { rows } = await s.db.query("select id from boards");
+    const board = String(rows[0].id);
+    // Meanwhile, elsewhere: another name, and the buzzer.
+    await s.send("/", { board, flap: "51A7F3", name: "Tassen", minutes: "5", auto: "on" });
+    await s.send("/", { board, warn: "22", buzzer: "on" });
+    // The old page: only the minutes and the seconds were changed on it.
+    const old = new URLSearchParams(was[0]);
+    await s.send("/", { board, flap: "51A7F3", ...Object.fromEntries(old), minutes: "12", was: was[0]! });
+    await s.send("/", { board, ...Object.fromEntries(new URLSearchParams(was[1])), warn: "8", was: was[1]! });
+    const flap = (await s.db.query("select name, auto_close, delay_s from flaps where id = '51A7F3'")).rows[0];
+    assert.deepEqual(flap, { name: "Tassen", auto_close: true, delay_s: 720 });
+    assert.deepEqual((await s.db.query("select buzzer, warn_s from boards")).rows[0], { buzzer: true, warn_s: 8 });
+    // Unticking counts as a change too.
+    const now = [...(await (await s.visit("/")).text()).matchAll(/name="was" value="([^"]*)"/g)].map((m) => m[1]!.replaceAll("&amp;", "&"));
+    const { auto: _, ...unticked } = Object.fromEntries(new URLSearchParams(now[0]));
+    await s.send("/", { board, flap: "51A7F3", ...unticked, was: now[0]! });
+    assert.equal((await s.db.query("select auto_close from flaps where id = '51A7F3'")).rows[0].auto_close, false);
+  });
+
+  await t.test("refuses numbers it cannot keep", async () => {
+    assert.equal((await sync(message({ rssi: 1e12 }))).status, 400);
+    const far = message();
+    far.flaps[0]!.left = 1e10;
+    assert.equal((await sync(far)).status, 400);
+  });
+
+  await t.test("says when a drive does not answer", async () => {
+    const m = message();
+    (m.flaps[0] as { trouble?: number }).trouble = 1;
+    await sync(m);
+    assert.match(await (await s.visit("/")).text(), /The drive does not answer/);
+  });
+
+  await t.test("saving and a board's call never wait for each other", async () => {
+    const { rows } = await s.db.query("select id from boards");
+    await s.db.query("begin; select 1 from boards for update");   // as a board's call does first
+    const saved = s.send("/", { board: String(rows[0].id), flap: "51A7F3", name: "Verres", minutes: "5" });
+    await waiting();
+    await s.db.query("select 1 from flaps for update nowait");   // and then: the flap is free
+    await s.db.query("commit");
+    assert.equal((await saved).status, 303);
+    assert.equal((await s.db.query("select name from flaps where id = '51A7F3'")).rows[0].name, "Verres");
+  });
+
+  await t.test("lives on when the database drops a connection", async () => {
+    await s.db.query("begin; select 1 from boards for update");
+    const call = sync(message());
+    await s.db.query("select pg_terminate_backend($1)", [await waiting()]);
+    assert.equal((await call).status, 500);
+    await s.db.query("commit");
+    assert.equal((await sync(message())).status, 200);
   });
 
   await t.test("follows the board's list of flaps", async () => {
