@@ -1,0 +1,154 @@
+Recording to r016.log
+[   2.368 s] Wi-Fi: join "blum-radio" (password blumradio) and open http://192.168.4.1 (Wi-Fi channel 13)
+
+Module A (CE 1, CSN 7): answers, and reports itself as an nRF24L01+ (clones usually report the same).
+================ SPI Configuration ================
+CSN Pin			= 7
+CE Pin			= 1
+SPI Frequency		= 4 Mhz
+================ NRF Configuration ================
+Channel			= 76 (~ 2476 MHz)
+RF Data Rate		= 1 MBPS
+RF Power Amplifier	= PA_MIN
+RF Low Noise Amplifier	= Enabled
+CRC Length		= 16 bits
+Address Length		= 5 bytes
+Static Payload Length	= 32 bytes
+Auto Retry Delay	= 1500 microseconds
+Auto Retry Attempts	= 15 maximum
+Packets lost on
+    current channel	= 0
+Retry attempts made for
+    last transmission	= 0
+Multicast		= Disabled
+Custom ACK Payload	= Disabled
+Dynamic Payloads	= Disabled
+Auto Acknowledgment	= Enabled
+Primary Mode		= TX
+TX address		= 0xE7E7E7E7E7
+Pipe 0 ( open ) bound	= 0xE7E7E7E7E7
+Pipe 1 ( open ) bound	= 0xC2C2C2C2C2
+Pipe 2 (closed) bound	= 0xC3
+Pipe 3 (closed) bound	= 0xC4
+Pipe 4 (closed) bound	= 0xC5
+Pipe 5 (closed) bound	= 0xC6
+
+Module B (CE 22, CSN 23), optional: no answer. No module there, a wiring fault, or no 3.3 V.
+
+The chip type cannot be read from a register: "self" checks how a clone behaves.
+Commands: repeat, count [ch], talk, test, skip, confirm, i, scan, watch, sniff [ch|all] [2m], exact [ch], txtest [nowifi], stop, any, self, m <note>, files, dump <file>, erase
+Repeat test: tap Start on the page, type repeat, or hold BOOT for 2 s. The other tests: the page.
+[  55.390 s] phone clock: Mon Dec 28 2026 11:45:34 GMT+0100 (Central European Standard Time)
+[  61.679 s] === Repeat test starts ===
+[  61.715 s] --- Step 1 of 5: Check the module and the board ---
+[  61.746 s] Board started after: power-on (normal)
+Module A: answers, reports itself as an nRF24L01+. Wiring check: 0 errors in 252 register reads.
+Data rates: 2 Mbps accepted, 250 kbps accepted.
+Flash: 1384 KB free; recording r016; room for 1024 KB of raw captures.
+Wi-Fi: channel 13, 1 phone(s) connected. Free memory 265 KB.
+[  64.718 s] --- Step 2 of 5: Replay on the open flap ---
+[  69.770 s] PRESS: Press the switch (the flap opens)
+[  70.403 s] Raw captures go to c016.bin (up to 1024 KB)
+[  70.438 s] ch 4 x1  DD 51 A7 F3 01  pid 1  ack-req  len  7  F4 DC 92 0A 02 E6 00  <- switch message 0x0A
+[  70.481 s] ch 4 x1  DD 51 A7 F3 01  pid 2  ack-req  len 14  F4 DC 92 0B 02 A2 00 A0 00 00 0C 68 10 00  <- switch message 0x0B, byte 12 = 0x10
+    press counter 68, held 160 ms, battery 3072 mV; so far 1 presses heard, 0 missed
+[  76.439 s] WAITING FOR YOU: check that the flap is OPEN and nothing is in its way, then tap the button (or press BOOT briefly).
+[  84.288 s] MARK confirmed: send close
+[  84.421 s] Drive's answer on DD 51 A7 F3 02 with the flap OPEN: F3 A7 51 B0 02 0F 03
+[  85.177 s] Message to send: the close press recorded on 27.12.2026, address DD 51 A7 F3 01:
+  7-byte frame  F4 DC 92 0A 02 C6 00
+  then after 171 ms the 14-byte frame  F4 DC 92 0B 02 86 00 DC 00 FC 0B 59 10 00
+[  85.417 s]   7-byte frame: ACKNOWLEDGED on channel 4, try 1 (1 retransmission)
+[  85.457 s]   14-byte frame: ACKNOWLEDGED on channel 4, try 1 (0 retransmissions)
+[  85.510 s] Did the flap move? Tap The flap moved, It did not move, or It moved and came back.
+[  91.121 s] MARK step 2: the flap moved
+[  92.767 s] Drive's answer on DD 51 A7 F3 02 with the flap CLOSED: F3 A7 51 B0 02 2B 01
+[  95.827 s] --- Step 3 of 5: Replay on the open flap, again ---
+[ 101.099 s] PRESS: Press the switch (the flap opens)
+[ 102.213 s] ch 4 x1  DD 51 A7 F3 01  pid 1  ack-req  len  7  F4 DC 92 0A 02 2A 00  <- switch message 0x0A
+[ 102.256 s] ch 4 x1  DD 51 A7 F3 01  pid 1  ack-req  len  0  <- empty (an acknowledgement)
+[ 102.302 s] ch 4 x1  DD 51 A7 F3 01  pid 2  ack-req  len 14  F4 DC 92 0B 02 A7 00 78 00 FF 0B 69 10 00  <- switch message 0x0B, byte 12 = 0x10
+    press counter 69, held 120 ms, battery 3071 mV; so far 2 presses heard, 0 missed
+[ 108.218 s] WAITING FOR YOU: check that the flap is OPEN and nothing is in its way, then tap the button (or press BOOT briefly).
+[ 114.148 s] MARK confirmed: send close
+[ 114.274 s] Drive's answer on DD 51 A7 F3 02 with the flap OPEN: F3 A7 51 B0 02 DD 03
+[ 115.013 s] Message to send: the close press recorded on 27.12.2026, address DD 51 A7 F3 01:
+  7-byte frame  F4 DC 92 0A 02 C6 00
+  then after 171 ms the 14-byte frame  F4 DC 92 0B 02 86 00 DC 00 FC 0B 59 10 00
+[ 115.240 s]   7-byte frame: ACKNOWLEDGED on channel 4, try 1 (2 retransmissions)
+[ 115.270 s]   14-byte frame: ACKNOWLEDGED on channel 4, try 1 (1 retransmission)
+[ 115.308 s] Did the flap move? Tap The flap moved, It did not move, or It moved and came back.
+[ 120.167 s] MARK step 3: the flap moved
+[ 121.679 s] alive: free memory 262 KB, module faults 0, raw captures 0 KB, phones on Wi-Fi 1
+[ 121.804 s] Drive's answer on DD 51 A7 F3 02 with the flap CLOSED: F3 A7 51 B0 02 16 01
+[ 124.848 s] --- Step 4 of 5: Replay on the closed flap ---
+[ 129.891 s] PRESS: Press the switch (the flap opens)
+[ 130.828 s] ch 4 x1  DD 51 A7 F3 01  pid 1  ack-req  len  7  F4 DC 92 0A 02 E5 00  <- switch message 0x0A
+[ 130.862 s] ch 4 x1  DD 51 A7 F3 01  pid 1  ack-req  len  0  <- empty (an acknowledgement)
+[ 130.900 s] ch 4 x1  DD 51 A7 F3 01  pid 2  ack-req  len 14  F4 DC 92 0B 02 0D 00 50 00 00 0C 6A 10 00  <- switch message 0x0B, byte 12 = 0x10
+    press counter 6A, held 80 ms, battery 3072 mV; so far 3 presses heard, 0 missed
+[ 130.933 s] ch 4 x1  DD 51 A7 F3 01  pid 2  ack-req  len  0  <- empty (an acknowledgement)
+[ 141.837 s] PRESS: Press the switch (the flap closes)
+[ 143.797 s] ch 4 x1  DD 51 A7 F3 01  pid 1  ack-req  len  7  F4 DC 92 0A 02 2A 00  <- switch message 0x0A
+[ 143.829 s] ch 4 x1  DD 51 A7 F3 01  pid 1  ack-req  len  0  <- empty (an acknowledgement)
+[ 144.081 s] ch 4 x1  DD 51 A7 F3 01  pid 2  ack-req  len 14  F4 DC 92 0B 02 A7 00 8C 00 FB 0B 6B 10 00  <- switch message 0x0B, byte 12 = 0x10
+    press counter 6B, held 140 ms, battery 3067 mV; so far 4 presses heard, 0 missed
+[ 144.114 s] ch 4 x1  DD 51 A7 F3 01  pid 2  ack-req  len  0  <- empty (an acknowledgement)
+[ 149.818 s] WAITING FOR YOU: check that the flap is CLOSED and nothing is in its way, then tap the button (or press BOOT briefly).
+[ 159.599 s] MARK confirmed: send close
+[ 159.732 s] Drive's answer on DD 51 A7 F3 02 with the flap CLOSED: F3 A7 51 B0 02 84 01
+[ 160.640 s] Message to send: the close press recorded on 27.12.2026, address DD 51 A7 F3 01:
+  7-byte frame  F4 DC 92 0A 02 C6 00
+  then after 171 ms the 14-byte frame  F4 DC 92 0B 02 86 00 DC 00 FC 0B 59 10 00
+[ 160.872 s]   7-byte frame: ACKNOWLEDGED on channel 4, try 1 (2 retransmissions)
+[ 160.912 s]   14-byte frame: ACKNOWLEDGED on channel 4, try 1 (0 retransmissions)
+[ 160.967 s] Did the flap move? Tap The flap moved, It did not move, or It moved and came back.
+[ 164.536 s] MARK step 4: the flap moved
+[ 166.177 s] Drive's answer on DD 51 A7 F3 02 with the flap OPEN: F3 A7 51 B0 02 3B 03
+[ 166.231 s] WAITING FOR YOU: check that the flap is OPEN and nothing is in its way, then tap the button (or press BOOT briefly).
+[ 168.938 s] MARK confirmed: send close
+[ 169.082 s] Drive's answer on DD 51 A7 F3 02 with the flap OPEN: F3 A7 51 B0 02 3B 03
+[ 169.864 s] Message to send: the close press recorded on 27.12.2026, address DD 51 A7 F3 01:
+  7-byte frame  F4 DC 92 0A 02 C6 00
+  then after 171 ms the 14-byte frame  F4 DC 92 0B 02 86 00 DC 00 FC 0B 59 10 00
+[ 170.103 s]   7-byte frame: ACKNOWLEDGED on channel 4, try 1 (2 retransmissions)
+[ 170.148 s]   14-byte frame: ACKNOWLEDGED on channel 4, try 1 (0 retransmissions)
+[ 170.200 s] Did the flap move? Tap The flap moved, It did not move, or It moved and came back.
+[ 175.001 s] MARK step 4: the flap moved
+[ 176.647 s] Drive's answer on DD 51 A7 F3 02 with the flap CLOSED: F3 A7 51 B0 02 39 01
+[ 179.703 s] --- Step 5 of 5: Replay on the open flap, last time ---
+[ 181.684 s] alive: free memory 262 KB, module faults 0, raw captures 0 KB, phones on Wi-Fi 1
+[ 184.755 s] PRESS: Press the switch (the flap opens)
+[ 185.561 s] ch 4 x1  DD 51 A7 F3 01  pid 1  ack-req  len  7  F4 DC 92 0A 02 88 00  <- switch message 0x0A
+[ 185.629 s] ch 4 x1  DD 51 A7 F3 01  pid 1  ack-req  len  0  <- empty (an acknowledgement)
+[ 185.655 s] ch 4 x1  DD 51 A7 F3 01  pid 2  ack-req  len 14  F4 DC 92 0B 02 D9 00 32 00 07 0C 6C 10 00  <- switch message 0x0B, byte 12 = 0x10
+    press counter 6C, held 50 ms, battery 3079 mV; so far 5 presses heard, 0 missed
+[ 185.683 s] ch 4 x1  DD 51 A7 F3 01  pid 2  ack-req  len  0  <- empty (an acknowledgement)
+[ 191.565 s] WAITING FOR YOU: check that the flap is OPEN and nothing is in its way, then tap the button (or press BOOT briefly).
+[ 194.087 s] MARK confirmed: send close
+[ 194.220 s] Drive's answer on DD 51 A7 F3 02 with the flap OPEN: F3 A7 51 B0 02 D2 03
+[ 194.966 s] Message to send: the close press recorded on 27.12.2026, address DD 51 A7 F3 01:
+  7-byte frame  F4 DC 92 0A 02 C6 00
+  then after 171 ms the 14-byte frame  F4 DC 92 0B 02 86 00 DC 00 FC 0B 59 10 00
+[ 195.197 s]   7-byte frame: ACKNOWLEDGED on channel 4, try 1 (3 retransmissions)
+[ 195.227 s]   14-byte frame: ACKNOWLEDGED on channel 4, try 1 (2 retransmissions)
+[ 195.269 s] Did the flap move? Tap The flap moved, It did not move, or It moved and came back.
+[ 204.203 s] MARK step 5: the flap moved
+[ 206.120 s] Drive's answer on DD 51 A7 F3 02 with the flap CLOSED: F3 A7 51 B0 02 17 01
+
+=== Repeat test summary ===
+Module and wiring: OK (0 errors in 252 register reads, no fault during the test).
+Board start: power-on (normal).
+Round 1, open flap: it CLOSED (both frames acknowledged; message of 27.12.2026, counter 59).
+Round 2, open flap: it CLOSED (both frames acknowledged; message of 27.12.2026, counter 59).
+Round 3, closed flap: it OPENED (both frames acknowledged; message of 27.12.2026, counter 59).
+Round 3, open flap, same message twice running: it CLOSED (both frames acknowledged; message of 27.12.2026, counter 59).
+Round 4, open flap: it CLOSED (both frames acknowledged; message of 27.12.2026, counter 59).
+RESULT, old message: the message of 27.12.2026 closed the open flap 3 of 3 times, with real presses in between. The device can keep replaying one recorded message.
+RESULT, closed flap: the message OPENED it. It is a toggle: the device must know that the flap is open before it sends.
+RESULT, twice running: the drive acted on exactly the same message twice in a row. The device must not send it a second time to be safe: that would move the flap back.
+Presses: the board heard 5 of the 5 presses it asked for, on channel 4 alone. By the switch's own counter it missed 0.
+So far one module on channel 4 is enough. Count presses, left running for a day, gives a firmer number.
+Flap position by radio: YES, it seems. Byte 6 of the drive's answer was 03 in all 5 readings with the flap open and 01 in all 5 with it closed.
+Files on the board: r016.log (everything above) and c016.bin (680 bytes of raw captures).
+[ 209.199 s] === Repeat test finished ===
