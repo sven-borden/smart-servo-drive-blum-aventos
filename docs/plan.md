@@ -8,7 +8,7 @@ Status: this is the plan as drafted on 2026-11-05, kept for its reasons and sour
 - The drive answers a question with its position, so the reed sensor and its magnet are not needed. The interlock stays: nothing is sent without a fresh "open".
 - Decisions as built: D1 radio only, with the position by radio; D2 any opening, seen by the press or by the question every minute; D3 closing by hand cancels, opening again restarts; D4 the MuseLab nanoESP32-C6 on hand; D5 USB-C adapter; D6 works alone, home Wi-Fi and an own website instead of MQTT or Home Assistant; D7 warning by light, optional buzzer, cancel button; an acknowledged press that did not close the flap is not repeated; D8 5 minutes, adjustable; D10 no spare switch.
 - D9, the licence, is still open. The firmware links RF24 (GPL-2.0) and uses no Port-Net code.
-- The enclosure is drawn on a 3D Builds page, not in OpenSCAD.
+- An own circuit board, made by JLCPCB, comes before the enclosure, which is on hold until the board's shape is known (2026-12-28).
 
 The interactive version of this plan is the published artifact "Aventos Auto-Close Plan". Research outcome: `research/README.md` (index and condensed findings), `research/verification.md` (claim-by-claim verdicts), `research/raw/` (per-angle findings with evidence and negative results), and the measurements on the owner's system in `research/README.md` ("Owner's hardware photos", "Bluetooth LE scan at the cabinet"). The full synthesis `research/research-report.md` never arrived. Where the project stands: `README.md`. A standalone copy of the plan page: `research/aventos-auto-close-plan.html`.
 
