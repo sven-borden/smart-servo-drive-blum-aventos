@@ -3270,7 +3270,7 @@
 					(justify left)
 				)
 			)
-			(property "Footprint" "RF_Module:nRF24L01_Breakout"
+			(property "Footprint" "flaps:nRF24L01_Module"
 				(at 0 0 0)
 				(effects
 					(font
@@ -5090,7 +5090,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Connector_USB:USB_C_Receptacle_HRO_TYPE-C-31-M-12"
+		(property "Footprint" "flaps:USB_C_HRO_TYPE-C-31-M-12"
 			(at 35.56 48.26 0)
 			(effects
 				(font
@@ -8841,7 +8841,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "RF_Module:nRF24L01_Breakout"
+		(property "Footprint" "flaps:nRF24L01_Module"
 			(at 360.68 114.3 0)
 			(effects
 				(font

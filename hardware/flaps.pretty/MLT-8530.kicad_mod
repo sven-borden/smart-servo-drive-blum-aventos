@@ -17,5 +17,5 @@
 (fp_rect (start -5.05 -5.05) (end 5.05 5.05) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd") (uuid "4e0a04f0-0e1a-50c3-8948-d8bc0e398a83"))
 (fp_text user "${REFERENCE}" (at 0 0) (layer "F.Fab") (uuid "63cea8c2-e814-5ec2-a771-304e6e779d97") (effects (font (size 1 1) (thickness 0.15))))
 (embedded_fonts no)
-(model "${KICAD9_3DMODEL_DIR}/Buzzer_Beeper.3dshapes/MagneticBuzzer_CUI_CMT-8504-100-SMT.step" (offset (xyz 0 0 0)) (scale (xyz 1 1 1)) (rotate (xyz 0 0 0)))
+(model "${KIPRJMOD}/flaps.3dshapes/MLT-8530.wrl" (offset (xyz 0 0 0)) (scale (xyz 0.393701 0.393701 0.393701)) (rotate (xyz 0 0 0)))
 )
