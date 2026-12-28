@@ -6,37 +6,60 @@ Settings and history for the auto-close board
 The board does not need it. It keeps its own settings and closes the flaps with
 the site down or the Wi-Fi off. The site adds:
 
+- the kitchen: the cabinets as they hang, which flap is open, and in one sentence
+  what matters now, a few seconds old;
 - the settings from anywhere: auto-close on or off for each flap, after how many
-  minutes, its name, the length of the warning, the buzzer;
-- the state of each flap, a few seconds old;
-- a history: opened, closed by hand, closed by the board, did not close.
+  minutes, its name, the length of the warning, the buzzer, and hours without it;
+- a flap that stays open for an hour, for cooking or putting the dishes away;
+- messages to the phones: a flap that did not close, a board that has been silent
+  for 10 minutes;
+- a history of one year, on the page and as a CSV file, and the week in numbers.
 
 It cannot move a flap. It only answers the board's own calls, and the answer has
 no line for that. Someone who gets into the site can change the settings, not
 open or close anything.
 
-## Putting it on Coolify
+The hour and the quiet hours need firmware 1.2.0. With an older one the site does
+not show them.
 
-The same way as Popote: one application built from its Dockerfile, one Postgres
-beside it.
+## On Coolify
 
-1. **Database**: in the project, add a PostgreSQL 17 resource. Copy its internal
-   URL.
-2. **Application**: add this repository, branch `main`, build pack Dockerfile,
-   base directory `/web`, port 3000.
-3. **Domain**: for example `https://flaps.borden.ch`. Coolify gets the
-   certificate. The board trusts the two roots of Let's Encrypt, so another
-   certificate authority would not work.
-4. **Environment variables**, both as secrets:
+It runs at https://flaps.borden.ch, set up like Popote: one application built
+from its Dockerfile, one Postgres beside it, in a project of their own.
+
+1. **Database**: a PostgreSQL 17 resource, with a backup every night at 03:00 UTC,
+   14 kept.
+2. **Application**: this repository through the GitHub App, build pack Dockerfile,
+   base directory `/web`, port 3000, health check `/api/health`. Watch paths
+   `web/**`, so that a change of the firmware builds nothing.
+3. **Image**: "Use a Build Server" is on, so `pc-build` builds the image and pushes
+   it to `ghcr.io/sven-borden/flaps`; the Coolify server pulls it from there.
+4. **Domain**: `http://flaps.borden.ch`, with http. The Synology in front ends TLS
+   with the certificate of borden.ch, from ZeroSSL, and passes plain http on. A new
+   name needs a rule in its reverse proxy and that certificate chosen for it. The
+   board trusts the roots of ZeroSSL and of Let's Encrypt
+   ([`roots.h`](../firmware/autoclose/roots.h)), no others.
+5. **Environment variables**:
 
    | Name | Value |
    | --- | --- |
-   | `DATABASE_URL` | the internal URL of step 1 |
-   | `FLAPS_GATE_PASSPHRASE_HASH` | from `pnpm gate:hash`, which asks for the passphrase |
+   | `DATABASE_URL` | the internal URL of step 1, a secret |
+   | `FLAPS_GATE_PASSPHRASE_HASH` | from `pnpm gate:hash`, which asks for the passphrase, a secret |
+   | `FLAPS_ADDRESS` | `https://flaps.borden.ch`, because the server itself sees only http |
 
-5. Deploy. The container brings the database up to date and then starts; it stops
-   with a message if a variable is missing. The health check is `/api/health`.
-6. Turn on the scheduled backup of the database if the history matters to you.
+6. Deploy. The container brings the database up to date and then starts; it stops
+   with a message if one of the first two is missing.
+
+## Messages to the phones
+
+Settings, "Messages on this device". An iPhone allows them only for a site that
+was added to the Home Screen and opened from there (iOS 16.4 or later).
+
+They are web push: encrypted for that one browser and handed to its maker's
+service (Apple, Google, Mozilla or Microsoft), which wakes the phone. The service
+sees that a message goes to this phone, not what it says. The key that signs them
+is made at the first use and kept in the database: with a database that starts
+empty, every phone has to turn its messages on again.
 
 ## Connecting the board
 
@@ -72,9 +95,12 @@ computer, against it. That last one needs a C++ compiler.
 ## Who can get in
 
 One passphrase opens the site for 180 days on a browser. Ten wrong tries from one
-address, or one IPv6 connection, close the door to it for 15 minutes. A new passphrase logs every browser out.
+address, or one IPv6 connection, close the door to it for 15 minutes. A new
+passphrase logs every browser out. The phones that receive messages are listed in
+the settings and removed there.
+
 The board has a key of its own, of which the database keeps only the hash; "Make
 a new key" ends the old one.
 
 The names of the flaps and the times they are used are personal data: they say
-when someone is in the kitchen. They stay in your database.
+when someone is in the kitchen. They stay in your database, for one year.

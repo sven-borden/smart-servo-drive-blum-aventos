@@ -26,6 +26,7 @@ if (hash && Astro.request.method === "POST") {
     return Astro.redirect(next, 303);
   } else {
     limiter.wrong(from);
+    console.warn(`flaps: a wrong passphrase from ${from}`);
     Astro.response.status = 401;
     error = "That is not the passphrase.";
   }
