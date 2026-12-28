@@ -1,7 +1,7 @@
 // Everything the site keeps, in Postgres.
 import { createHash, randomBytes } from "node:crypto";
 import pg from "pg";
-import { boardName, HOLD_MINUTES, type Message, quietLeft, reply, type Settings } from "./sync.ts";
+import { boardName, HOLD_MINUTES, type Message, reply, type Settings } from "./sync.ts";
 
 let pool: pg.Pool | undefined;
 export function db(): pg.Pool {
@@ -39,7 +39,6 @@ export interface Board {
   created_at: Date;
   rev: number;
   board_rev: number;
-  buzzer: boolean;
   warn_s: number;
   last_seen: Date | null;
   started_at: Date | null;
@@ -48,9 +47,6 @@ export interface Board {
   module_faults: number | null;
   wifi_dbm: number | null;
   wifi_channel: number | null;
-  timed: boolean;
-  quiet_from: string | null;
-  quiet_to: string | null;
   told_at: Date | null;
 }
 export interface Flap {
@@ -82,8 +78,10 @@ export interface Happened {
   board: string;
 }
 
+// The table also has buzzer, timed, quiet_from and quiet_to, unused since the
+// buzzer was given up on 2026-12-28.
 const BOARD =
-  "id, name, created_at, rev, board_rev, buzzer, warn_s, last_seen, started_at, firmware, module_ok, module_faults, wifi_dbm, wifi_channel, timed, quiet_from, quiet_to, told_at";
+  "id, name, created_at, rev, board_rev, warn_s, last_seen, started_at, firmware, module_ok, module_faults, wifi_dbm, wifi_channel, told_at";
 
 export async function boards(): Promise<Board[]> {
   return (await db().query<Board>(`select ${BOARD} from boards order by id`)).rows;
@@ -114,15 +112,10 @@ export async function removeBoard(boardId: number): Promise<void> {
 
 // ---------- settings ----------
 
-// What is undefined stays as it is.
-
-export async function setBoard(boardId: number, change: { buzzer?: boolean | undefined; warnS?: number | undefined }): Promise<void> {
-  await db().query(
-    `update boards set buzzer = coalesce($2, buzzer), warn_s = coalesce($3, warn_s), rev = rev + 1
-     where id = $1 and rev > 0 and (buzzer, warn_s) is distinct from (coalesce($2::boolean, buzzer), coalesce($3::integer, warn_s))`,
-    [boardId, change.buzzer, change.warnS],
-  );
+export async function setWarning(boardId: number, seconds: number): Promise<void> {
+  await db().query("update boards set warn_s = $2, rev = rev + 1 where id = $1 and rev > 0 and warn_s <> $2", [boardId, seconds]);
 }
+/** What is undefined stays as it is. */
 export async function setFlap(
   boardId: number,
   id: string,
@@ -144,15 +137,11 @@ export async function setFlap(
 
 // The rest is not told to the board as a setting, so "rev" stays.
 
-/** No buzzer between two Swiss times, or null for none. */
-export async function setQuiet(boardId: number, from: string | null, to: string | null): Promise<void> {
-  await db().query("update boards set quiet_from = $2, quiet_to = $3 where id = $1", [boardId, from, to]);
-}
 /** For an hour the board does not close this flap by itself; or that hour ends now. */
 export async function setHold(boardId: number, id: string, hold: boolean): Promise<void> {
   await db().query(
     `update flaps f set hold_until = case when $3 then now() + make_interval(mins => $4) end
-     from boards b where b.id = f.board_id and b.timed and f.board_id = $1 and f.id = $2 and f.removed_at is null`,
+     from boards b where b.id = f.board_id and f.board_id = $1 and f.id = $2 and f.removed_at is null`,
     [boardId, id, hold, HOLD_MINUTES],
   );
 }
@@ -192,13 +181,13 @@ export async function sync(key: string, m: Message): Promise<string | undefined>
     const boardWins = (m.dirty && !board.taken) || board.rev === 0;
     await c.query(
       `update boards set last_seen = now(), started_at = now() - make_interval(secs => $2), firmware = $3, module_ok = $4,
-         module_faults = $5, wifi_dbm = $6, wifi_channel = $7, board_rev = $8, timed = $9, told_at = null where id = $1`,
-      [board.id, m.up, m.fw, m.module, m.faults, m.rssi ?? null, m.channel ?? null, m.rev, m.quiet !== undefined],
+         module_faults = $5, wifi_dbm = $6, wifi_channel = $7, board_rev = $8, told_at = null where id = $1`,
+      [board.id, m.up, m.fw, m.module, m.faults, m.rssi ?? null, m.channel ?? null, m.rev],
     );
     if (boardWins)
       await c.query(
-        "update boards set buzzer = $2, warn_s = $3, rev = greatest(rev, $4) + 1, edit_boot = $5, edit_number = $6 where id = $1",
-        [board.id, m.buzzer, m.warn, m.rev, m.boot, m.edit],
+        "update boards set warn_s = $2, rev = greatest(rev, $3) + 1, edit_boot = $4, edit_number = $5 where id = $1",
+        [board.id, m.warn, m.rev, m.boot, m.edit],
       );
 
     for (const flap of m.flaps) {
@@ -234,15 +223,13 @@ export async function sync(key: string, m: Message): Promise<string | undefined>
       ack = Math.max(ack, e.seq);
     }
 
-    const { quiet_from, quiet_to, ...settings } = (
-      await c.query<Omit<Settings, "flaps" | "quiet"> & Pick<Board, "quiet_from" | "quiet_to">>("select rev, buzzer, warn_s, quiet_from, quiet_to from boards where id = $1", [board.id])
-    ).rows[0]!;
+    const settings = (await c.query<Omit<Settings, "flaps">>("select rev, warn_s from boards where id = $1", [board.id])).rows[0]!;
     const list = await c.query<Settings["flaps"][number]>(
       `select id, name, auto_close, delay_s, greatest(0, ceil(extract(epoch from coalesce(hold_until, now()) - now())))::int as hold
        from flaps where board_id = $1 and removed_at is null order by id`,
       [board.id],
     );
-    return reply({ ...settings, quiet: m.quiet === undefined ? undefined : quietLeft(quiet_from, quiet_to), flaps: list.rows }, ack);
+    return reply({ ...settings, flaps: list.rows }, ack);
   });
 }
 

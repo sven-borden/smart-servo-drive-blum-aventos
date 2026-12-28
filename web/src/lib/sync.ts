@@ -21,9 +21,7 @@ export const message = z.object({
   edit: count.optional(),   // which change made it dirty; firmware 1.0.0 does not say
   module: flag,
   faults: count,
-  buzzer: flag,
   warn: z.number().int().min(WARN.min).max(WARN.max),
-  quiet: count.optional(),   // seconds left without the buzzer; firmware before 1.2.0 knows neither this nor "hold"
   rssi: number.optional(),
   channel: number.optional(),
   flaps: z
@@ -61,11 +59,8 @@ export type Message = z.infer<typeof message>;
 
 export interface Settings {
   rev: number;
-  buzzer: boolean;
   warn_s: number;
-  /** Seconds left without the buzzer; undefined for a board that does not know "quiet" and "hold". */
-  quiet?: number | undefined;
-  flaps: { id: string; name: string; auto_close: boolean; delay_s: number; hold?: number }[];
+  flaps: { id: string; name: string; auto_close: boolean; delay_s: number; hold: number }[];
 }
 
 /** A name the board can keep: one line, 23 bytes, cut between two characters. */
@@ -78,26 +73,11 @@ export function boardName(name: string): string {
   return out.trim();
 }
 
-// "rev" numbers the settings, which the board keeps. "quiet" and "hold" are no
-// settings: they are seconds from now, sent every time, counted down by the board.
+// "rev" numbers the settings, which the board keeps. "hold" is no setting: it
+// is seconds from now, sent every time, 0 to end it, counted down by the board.
 export function reply(settings: Settings, ack: number): string {
-  const { quiet } = settings;
-  const lines = ["flaps 1", `rev ${settings.rev}`, `ack ${ack}`, `set buzzer ${Number(settings.buzzer)}`, `set warn ${settings.warn_s}`];
-  if (quiet !== undefined) lines.push(`set quiet ${quiet}`);
-  for (const flap of settings.flaps) {
-    lines.push(`flap ${flap.id} auto ${Number(flap.auto_close)}`, `flap ${flap.id} delay ${flap.delay_s}`, `flap ${flap.id} name ${flap.name}`);
-    if (quiet !== undefined) lines.push(`flap ${flap.id} hold ${flap.hold ?? 0}`);
-  }
+  const lines = ["flaps 1", `rev ${settings.rev}`, `ack ${ack}`, `set warn ${settings.warn_s}`];
+  for (const { id, auto_close, delay_s, name, hold } of settings.flaps)
+    lines.push(`flap ${id} auto ${Number(auto_close)}`, `flap ${id} delay ${delay_s}`, `flap ${id} name ${name}`, `flap ${id} hold ${hold}`);
   return `${lines.join("\n")}\nend\n`;
-}
-
-const CLOCK = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Zurich", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
-const seconds = (time: string) => time.split(":").reduce((sum, part, i) => sum + Number(part) * 60 ** (2 - i), 0);
-
-/** Seconds until the quiet hours end, 0 outside them. `from` and `to` are Swiss times such as "22:00". */
-export function quietLeft(from: string | null, to: string | null, now = new Date()): number {
-  if (!from || !to) return 0;
-  const start = seconds(from), end = seconds(to), at = seconds(CLOCK.format(now));
-  const inside = start < end ? at >= start && at < end : at >= start || at < end;
-  return inside ? (end - at + 86_400) % 86_400 : 0;
 }

@@ -10,7 +10,7 @@ import { start, url } from "./server.ts";
 const flap = (id: string, name: string, change: object = {}) =>
   ({ id, name, state: "closed", trouble: 0, auto: 1, delay: 300, for: 60, left: -1, hold: 0, raw: 1, asked: 5, ears: 1, heard: 0, missed: 0, ...change });
 const message = (change: object = {}) => ({
-  fw: "1.2.0", boot: 77, up: 100, rev: 1, dirty: 0, edit: 0, module: 1, faults: 0, buzzer: 0, warn: 5, quiet: 0, rssi: -58, channel: 6,
+  fw: "1.3.0", boot: 77, up: 100, rev: 1, dirty: 0, edit: 0, module: 1, faults: 0, warn: 5, rssi: -58, channel: 6,
   flaps: [flap("51A7F3", "Glasses"), flap("273456", "Plates"), flap("AB12CD", "Pantry")],
   events: [],
   ...change,
@@ -124,31 +124,6 @@ test("the extras", { skip: !url && "TEST_DATABASE_URL is not set" }, async (t) =
     await s.send("/", { board, flap: "51A7F3", hold: "off" });
     assert.match(await home(), /The board takes this within 30 s/);
     assert.ok((await sync(message())).includes("flap 51A7F3 hold 0"));
-    // Firmware that does not know it: no button, and no line.
-    const { quiet: _, ...old } = message({ fw: "1.1.0" });
-    await sync(old);
-    await s.send("/", { board, flap: "51A7F3", hold: "on" });
-    assert.equal((await s.db.query("select 1 from flaps where hold_until is not null")).rowCount, 0);
-    assert.ok(!(await sync(old)).some((l) => /hold|quiet/.test(l)));
-    assert.doesNotMatch(await home("/settings"), /No buzzer at night/);
-    await sync(message());
-  });
-
-  await t.test("no buzzer at night", async () => {
-    const quiet = async () => Number((await sync(message())).find((l) => l.startsWith("set quiet "))!.split(" ")[2]);
-    const swiss = (ms: number) => new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Zurich", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(Date.now() + ms);
-    const save = (fields: Record<string, string>) => s.send("/settings", { act: "warning", board, warn: "5", ...fields });
-    assert.equal(await quiet(), 0);
-    await save({ quiet: "on", from: swiss(-3_600_000), to: swiss(7_200_000) });
-    const left = await quiet();
-    assert.ok(left > 7000 && left <= 7200, String(left));
-    await save({ quiet: "on", from: "22:00", to: "22:00" });
-    await save({ quiet: "on", from: "25:00", to: "07:00" });
-    assert.ok((await quiet()) > 7000, "nonsense changes nothing");
-    await save({ quiet: "on", from: swiss(3_600_000), to: swiss(7_200_000) });
-    assert.equal(await quiet(), 0, "not yet");
-    await save({ from: "22:00", to: "07:00" });
-    assert.equal((await s.db.query("select quiet_from from boards")).rows[0].quiet_from, null);
   });
 
   await t.test("takes the subscription of a real push service only", async () => {

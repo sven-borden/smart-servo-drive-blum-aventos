@@ -12,8 +12,6 @@ import { fileURLToPath } from "node:url";
 import { start, url } from "./server.ts";
 
 const cxx = process.env["CXX"] ?? "c++";
-/** The time in Switzerland, so many ms from now, as a page's field has it. */
-const swiss = (ms: number) => new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Zurich", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(Date.now() + ms);
 const skip = !url ? "TEST_DATABASE_URL is not set" : spawnSync(cxx, ["--version"]).error ? "no C++ compiler" : false;
 
 test("the board and the site understand each other", { skip }, async () => {
@@ -53,17 +51,10 @@ test("the board and the site understand each other", { skip }, async () => {
     const board = String((await s.db.query("select id from boards")).rows[0].id);
     await s.send("/settings", { act: "flap", board, flap: "51A7F3", name: "Tassen" });
     await s.send("/", { board, flap: "51A7F3", minutes: "10" });
-    await s.send("/settings", { act: "warning", board, warn: "15", buzzer: "on" });
+    await s.send("/settings", { act: "warning", board, warn: "15" });
     child.stdin.write("\n");
-    assert.equal(await next(), "delay 600 warn 15 buzzer 1 name Tassen rev 5");
+    assert.equal(await next(), "delay 600 warn 15 buzzer 0 name Tassen rev 5");
 
-    // An hour without closing, and a night of 24 hours less a minute, so that it is night now.
-    await s.send("/", { board, flap: "51A7F3", hold: "on" });
-    await s.send("/settings", { act: "warning", board, warn: "15", quiet: "on", from: swiss(-60_000), to: swiss(-120_000) });
-    child.stdin.write("\n");
-    const [, hold, quiet] = /^hold (\d+) quiet (\d+)$/.exec(await next("hold "))!.map(Number);
-    assert.ok(hold! > 3500 && hold! <= 3600, `hold ${hold}`);
-    assert.ok(quiet! > 86_100 && quiet! < 86_400, `quiet ${quiet}`);
     assert.equal(await ended, 0);
   } finally {
     stop();

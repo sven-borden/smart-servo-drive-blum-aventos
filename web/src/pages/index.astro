@@ -113,7 +113,7 @@ const asked = Astro.url.searchParams.get("flap");
                     </span>
                   </div>
                 )}
-                {board.timed && flap.auto_close && (hold || (!lost && flap.state === "open" && !flap.trouble)) && (
+                {flap.auto_close && (hold || (!lost && flap.state === "open" && !flap.trouble)) && (
                   <div class="wide">
                     <button class={`bc-btn bc-btn--${hold ? "secondary" : "primary"}`} id={`hold-${key(flap)}`} name="hold" value={hold ? "off" : "on"}>
                       {hold ? "Let it close by itself again" : "Keep open for 1 h"}

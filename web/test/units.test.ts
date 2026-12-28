@@ -7,7 +7,7 @@ import { cookieOpens, cookieValue, crossSite, Limiter, nextPath, visitor } from 
 import { hashPassphrase, isPassphrase } from "../src/lib/passphrase.mjs";
 import { steps } from "../src/lib/steps.ts";
 import type { Board, Flap } from "../src/lib/store.ts";
-import { boardName, quietLeft, reply } from "../src/lib/sync.ts";
+import { boardName, reply } from "../src/lib/sync.ts";
 import { phoneName, subscription } from "../src/lib/tell.ts";
 import { clashes, detail, foremost, headline, status, time } from "../src/lib/words.ts";
 
@@ -73,26 +73,12 @@ test("what the board can read", () => {
   assert.equal(boardName("é".repeat(20)), "é".repeat(11), "23 bytes, no half letter");
   assert.equal(boardName("\u2028\u0007"), "");
   assert.equal(
-    reply({ rev: 4, buzzer: true, warn_s: 5, flaps: [{ id: "51A7F3", name: "Glasses", auto_close: false, delay_s: 300 }] }, 9),
-    "flaps 1\nrev 4\nack 9\nset buzzer 1\nset warn 5\nflap 51A7F3 auto 0\nflap 51A7F3 delay 300\nflap 51A7F3 name Glasses\nend\n",
-    "a board that does not know the countdowns gets none",
+    reply({ rev: 4, warn_s: 5, flaps: [{ id: "51A7F3", name: "Glasses", auto_close: false, delay_s: 300, hold: 3540 }, { id: "273456", name: "Plates", auto_close: true, delay_s: 60, hold: 0 }] }, 9),
+    "flaps 1\nrev 4\nack 9\nset warn 5\n" +
+      "flap 51A7F3 auto 0\nflap 51A7F3 delay 300\nflap 51A7F3 name Glasses\nflap 51A7F3 hold 3540\n" +
+      "flap 273456 auto 1\nflap 273456 delay 60\nflap 273456 name Plates\nflap 273456 hold 0\nend\n",
+    "a zero ends a countdown, so it is sent too",
   );
-  const flaps = [{ id: "51A7F3", name: "Glasses", auto_close: true, delay_s: 300, hold: 3540 }, { id: "273456", name: "Plates", auto_close: true, delay_s: 60, hold: 0 }];
-  const lines = reply({ rev: 4, buzzer: true, warn_s: 5, quiet: 0, flaps }, 9).split("\n");
-  for (const line of ["set quiet 0", "flap 51A7F3 hold 3540", "flap 273456 hold 0"]) assert.ok(lines.includes(line), `${line}: a zero ends a countdown, so it is sent too`);
-});
-
-test("the quiet hours", () => {
-  const at = (iso: string) => quietLeft("22:00:00", "07:00:00", new Date(iso));
-  assert.equal(at("2026-12-28T20:59:59Z"), 0, "21:59:59 in Switzerland");
-  assert.equal(at("2026-12-28T21:00:00Z"), 9 * 3600);
-  assert.equal(at("2026-12-28T23:30:00Z"), 6.5 * 3600, "past midnight");
-  assert.equal(at("2026-12-29T05:59:00Z"), 60);
-  assert.equal(at("2026-12-29T06:00:00Z"), 0);
-  assert.equal(at("2026-07-01T20:00:00Z"), 9 * 3600, "in summer two hours from UTC");
-  const noon = new Date("2026-12-28T12:00:00Z");
-  assert.equal(quietLeft("12:30", "14:00", noon), 3600, "within one day");
-  assert.equal(quietLeft(null, null, noon), 0);
 });
 
 test("the steps of the minutes", () => {

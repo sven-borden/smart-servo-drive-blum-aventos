@@ -9,7 +9,7 @@ the site down or the Wi-Fi off. The site adds:
 - the kitchen: the cabinets as they hang, which flap is open, and in one sentence
   what matters now, a few seconds old;
 - the settings from anywhere: auto-close on or off for each flap, after how many
-  minutes, its name, the length of the warning, the buzzer, and hours without it;
+  minutes, its name, and the length of the warning;
 - a flap that stays open for an hour, for cooking or putting the dishes away;
 - messages to the phones: a flap that did not close, a board that has been silent
   for 10 minutes;
@@ -18,9 +18,6 @@ the site down or the Wi-Fi off. The site adds:
 It cannot move a flap. It only answers the board's own calls, and the answer has
 no line for that. Someone who gets into the site can change the settings, not
 open or close anything.
-
-The hour and the quiet hours need firmware 1.2.0. With an older one the site does
-not show them.
 
 ## On Coolify
 

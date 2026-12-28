@@ -4,7 +4,7 @@ import { after, before, test } from "node:test";
 import { PASSPHRASE, start, url } from "./server.ts";
 
 const message = (change: object = {}) => ({
-  fw: "1.0.0", boot: 77, up: 100, rev: 0, dirty: 0, module: 1, faults: 0, buzzer: 0, warn: 5, rssi: -58, channel: 6, clash: 0,
+  fw: "1.0.0", boot: 77, up: 100, rev: 0, dirty: 0, module: 1, faults: 0, warn: 5, rssi: -58, channel: 6, clash: 0,
   flaps: [{ id: "51A7F3", name: "Flap 1", state: "open", auto: 1, delay: 300, for: 60, left: 240, raw: 3, asked: 5, ears: 1, heard: 4, missed: 1 }],
   events: [{ seq: 1, ago: 60, flap: "51A7F3", kind: "opened", value: 0 }],
   ...change,
@@ -67,13 +67,12 @@ test("the site", { skip: !url && "TEST_DATABASE_URL is not set" }, async (t) => 
     const r = await sync(message({ warn: 7 }));
     assert.equal(r.status, 200);
     const text = await r.text();
-    assert.match(text, /^flaps 1\nrev 1\nack 1\nset buzzer 0\nset warn 7\nflap 51A7F3 auto 1\n/);
+    assert.match(text, /^flaps 1\nrev 1\nack 1\nset warn 7\nflap 51A7F3 auto 1\n/);
     assert.ok(text.endsWith("\nend\n"));
     const page = await (await s.visit("/")).text();
     assert.match(page, /Flap 1/);
     assert.match(page, /One flap is open/);
     assert.match(page, /It closes by itself in 4 min/);
-    assert.doesNotMatch(page, /Keep open for 1 h/, "this board does not know how");
   });
 
   await t.test("stores an event once, however often it is sent", async () => {
@@ -90,17 +89,16 @@ test("the site", { skip: !url && "TEST_DATABASE_URL is not set" }, async (t) => 
     assert.equal((await s.send("/settings", { act: "flap", board, flap: "51A7F3", name: "Gläser <oben>", width: "90" })).status, 303);
     assert.equal((await s.send("/", { board, flap: "51A7F3", minutes: "7.5" })).headers.get("location"), `/?flap=${board}-51A7F3`);
     assert.equal((await s.send("/", { board, flap: "51A7F3", auto: "off" })).status, 303);
-    assert.equal((await s.send("/settings", { act: "warning", board, warn: "10", buzzer: "on" })).status, 303);
+    assert.equal((await s.send("/settings", { act: "warning", board, warn: "10" })).status, 303);
     const page = await (await s.visit("/")).text();
     assert.match(page, /takes this within 30 s/);
     assert.ok(page.includes("Gläser &lt;oben&gt;"));
     assert.match(page, /class="cab w90"/);
     const text = await (await sync(message({ rev: 1 }))).text();
-    assert.doesNotMatch(text, /quiet|hold/, "nor does it get these");
-    for (const l of ["rev 5", "set buzzer 1", "set warn 10", "flap 51A7F3 auto 0", "flap 51A7F3 delay 450", "flap 51A7F3 name Gläser <oben>"])
+    for (const l of ["rev 5", "set warn 10", "flap 51A7F3 auto 0", "flap 51A7F3 delay 450", "flap 51A7F3 name Gläser <oben>"])
       assert.ok(text.split("\n").includes(l), l);
     // Saved again without a change, or out of range: nothing new for the board.
-    await s.send("/settings", { act: "warning", board, warn: "10", buzzer: "on" });
+    await s.send("/settings", { act: "warning", board, warn: "10" });
     await s.send("/settings", { act: "warning", board, warn: "1000" });
     await s.send("/settings", { act: "flap", board, flap: "51A7F3", name: "Gläser <oben>", width: "7" });
     await s.send("/", { board, flap: "51A7F3", minutes: "900" });
@@ -134,19 +132,16 @@ test("the site", { skip: !url && "TEST_DATABASE_URL is not set" }, async (t) => 
     assert.equal(was.length, 2);
     const { rows } = await s.db.query("select id from boards");
     const board = String(rows[0].id);
-    // Meanwhile, elsewhere: another name, and the buzzer.
+    // Meanwhile, elsewhere: another name.
     await s.send("/settings", { act: "flap", board, flap: "51A7F3", name: "Tassen", width: "60" });
-    await s.send("/settings", { act: "warning", board, warn: "22", buzzer: "on" });
     // The old page: only the width and the seconds were changed on it.
     await s.send("/settings", { act: "flap", board, flap: "51A7F3", ...Object.fromEntries(new URLSearchParams(was[0])), width: "80", was: was[0]! });
     await s.send("/settings", { act: "warning", board, ...Object.fromEntries(new URLSearchParams(was[1])), warn: "8", was: was[1]! });
     assert.deepEqual((await s.db.query("select name, width from flaps where id = '51A7F3'")).rows[0], { name: "Tassen", width: 80 });
-    assert.deepEqual((await s.db.query("select buzzer, warn_s from boards")).rows[0], { buzzer: true, warn_s: 8 });
-    // Unticking counts as a change too.
-    const now = await shown();
-    const { buzzer: _, ...unticked } = Object.fromEntries(new URLSearchParams(now[1]));
-    await s.send("/settings", { act: "warning", board, ...unticked, was: now[1]! });
-    assert.equal((await s.db.query("select buzzer from boards")).rows[0].buzzer, false);
+    assert.deepEqual((await s.db.query("select warn_s from boards")).rows[0], { warn_s: 8 });
+    // Saved again as it was: the 8 seconds stay.
+    await s.send("/settings", { act: "warning", board, ...Object.fromEntries(new URLSearchParams(was[1])), was: was[1]! });
+    assert.equal((await s.db.query("select warn_s from boards")).rows[0].warn_s, 8);
   });
 
   await t.test("refuses numbers it cannot keep", async () => {

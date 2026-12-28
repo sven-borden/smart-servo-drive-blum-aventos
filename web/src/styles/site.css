@@ -120,7 +120,7 @@ main > *, .stack > *, .panel > * {
 .settings > .wide {
   grid-column: 1 / -1;
 }
-.settings > .short, .hours .bc-field {
+.settings > .short {
   width: 130px;
 }
 /* 16 px at least: below that, an iPhone zooms in on the field that is typed in. */
