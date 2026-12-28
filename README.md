@@ -19,8 +19,8 @@ What the repeat test showed at the cabinet on 2026-12-28 (`research/cabinet/2026
 |---|---|---|
 | 0 Identify and observe | G0 | Done as far as the build needs it. |
 | 1 Radio feasibility spike | G1 | **Passed** on 2026-12-28, by replaying the switch's own message. Pairing is not needed. |
-| 2 Device build and soak | G2 | **Built, being tried.** Firmware with timer, light warning, optional buzzer and button, up to six flaps, home Wi-Fi: 41 of 41 simulated situations pass, compiled and running on the board. Open: the first real close, what the drive answers while a flap moves, other flaps, a week of logged use. |
-| 2b Website | | **Built**, for https://flaps.borden.ch (`web/`): the kitchen, settings, messages to the phones, history. 47 of 47 tests pass, including the real firmware talking to it. Not seen yet with the board in the kitchen. |
+| 2 Device build and soak | G2 | **Built, being tried.** Firmware with timer, light warning, optional button, up to six flaps, up to four home networks: 44 of 44 simulated situations pass, compiled and running on the board. Open: the first real close, what the drive answers while a flap moves, other flaps, a week of logged use. |
+| 2b Website | | **Built**, for https://flaps.borden.ch (`web/`): the kitchen, settings, messages to the phones, history. 45 of 45 tests pass, including the real firmware talking to it. Not seen yet with the board in the kitchen. |
 | 3 Own circuit board | | Next: replaces the hand-soldered board. To be made by JLCPCB. Not started. |
 | 4 Enclosure | G3 | On hold (2026-12-28): it follows the shape of the circuit board. |
 
@@ -34,7 +34,7 @@ Not tried yet: a flap that is moving, stopped halfway or moved by hand while the
 - `research/raw/` – raw findings per research angle (evidence quotes, negative results, open questions) and the merged key claims.
 - `research/ble_scan/` – the recording of the Bluetooth LE test at the cabinet (2026-11-24); `research/photos/` – the owner's photos of the switch in the cabinet, its circuit board and the drive panel.
 - `research/aventos-auto-close-plan.html` – standalone copy of the plan page.
-- `firmware/autoclose/` – the device: watches the flaps, warns, closes them, and serves its own page on the phone. Its README has the rules, the lights, the wiring of buzzer and button, how to add a flap and what the website and the board tell each other.
+- `firmware/autoclose/` – the device: watches the flaps, warns, closes them, and serves its own page on the phone. Its README has the rules, the lights, the wiring of the button, how to add a flap and what the website and the board tell each other.
 - `web/` – the website (Astro, Postgres), made for Coolify. The board works without it.
 - `research/cabinet/` – the recordings from the three cabinet visits: `2026-12-26-r007.log` and `c007.bin` (cabinet test, 7 frames heard), `2026-12-27-r012.log` and `c012.bin` (talk test, the replay closed the flap), `2026-12-28-r016.log` and `c016.bin` (repeat test, 5 of 5 replays moved the flap and the drive told its position). The `.log` files are the full on-board text; the `.bin` files are the raw radio captures as hex, one per line, decodable with `firmware/nrf24_check/esb.h`.
 - `docs/status.html` – the status page of 2026-12-27, before the repeat test. Newer, with diagrams: https://claude.ai/artifact/DANE6HhuAbBq2ymx3mu5YD (private page, owner only).

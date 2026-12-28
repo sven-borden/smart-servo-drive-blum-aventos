@@ -39,7 +39,7 @@ test("the board and the site understand each other", { skip }, async () => {
     };
 
     // The board's settings, one of them changed on its own page, are on the site.
-    assert.equal(await next(), 'delay 420 warn 5 buzzer 0 name Gläser "oben" <1> rev 2');
+    assert.equal(await next(), 'delay 420 warn 5 name Gläser "oben" <1> rev 2');
     const page = await (await s.visit("/")).text();
     assert.match(page, /Closed/);
     assert.match(page, /<output>7 min/);
@@ -53,8 +53,13 @@ test("the board and the site understand each other", { skip }, async () => {
     await s.send("/", { board, flap: "51A7F3", minutes: "10" });
     await s.send("/settings", { act: "warning", board, warn: "15" });
     child.stdin.write("\n");
-    assert.equal(await next(), "delay 600 warn 15 buzzer 0 name Tassen rev 5");
+    assert.equal(await next(), "delay 600 warn 15 name Tassen rev 5");
 
+    // An hour without closing.
+    await s.send("/", { board, flap: "51A7F3", hold: "on" });
+    child.stdin.write("\n");
+    const hold = Number(/^hold (\d+)$/.exec(await next("hold "))![1]);
+    assert.ok(hold > 3500 && hold <= 3600, `hold ${hold}`);
     assert.equal(await ended, 0);
   } finally {
     stop();

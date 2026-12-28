@@ -24,7 +24,7 @@ double noisePerSec = 80, rpdBurstsPerSec = 4, clearRace = 0;
 uint64_t corruptAtUs = 0, txHangAtUs = 0, txStuckAtUs = 0;
 bool bootDown = false;
 uint32_t led = 0;
-int beeps = 0;
+std::map<std::string, std::string> inReach = {{"home", "home-word"}};
 bool routerUp = true, apUp = false;
 int routerChannel = 6;
 std::map<std::string, std::string> nvs;
@@ -171,8 +171,10 @@ static void restart() {   // the globals as after a power cut
   eventSeq = siteAcked = siteSeenSeq = 0;
   learn = L_OFF;
   siteState = SITE_IDLE;
-  settingsRev = quietUntilS = 0;
-  settingsDirty = buzzer = staUp = false;
+  settingsRev = 0;
+  settingsDirty = staUp = apOn = homesChanged = false;
+  homeNow = 0;
+  sim::apUp = false;
   setup();
 }
 static void button(double seconds = 0.2) {
@@ -227,7 +229,7 @@ static void start() {
 // A website that keeps settings the way web/ does, in a few lines.
 struct FakeSite {
   int rev = 1, requests = 0;
-  std::string settings = "set buzzer 0\nset warn 5\nflap 51A7F3 auto 1\nflap 51A7F3 delay 300\nflap 51A7F3 name Flap 1\n";
+  std::string settings = "set warn 5\nflap 51A7F3 auto 1\nflap 51A7F3 delay 300\nflap 51A7F3 name Flap 1\n";
   std::string countdowns, last;
   bool down = false;
   std::set<long> seqs;
@@ -255,7 +257,7 @@ struct FakeSite {
 static FakeSite fake;
 static void withSite() {
   sim::site = [](const std::string& u, const std::string& a, const std::string& b) { return fake.answer(u, a, b); };
-  expect(post("/net", {{"ssid", "home"}, {"pass", "secret"}}) == 200, "the home network is taken");
+  expect(post("/net", {{"ssid", "home"}, {"pass", "home-word"}}) == 200, "the home network is taken");
   expect(post("/net", {{"site", "https://flaps.example/"}, {"token", "key"}}) == 200, "the website is taken");
   runFor(10);
 }
@@ -289,7 +291,6 @@ static void scenario(const std::string& name) {
     bool amber = false;
     for (int i = 0; i < 10; i++) { runFor(0.1); amber |= sim::led == 0x783200; }
     expect(amber, "the light blinks amber");
-    expect(sim::beeps == 0, "the buzzer is silent as long as it is off");
     runFor(30);
     expect(!one().open && one().boardPresses == 1, "one press sent, the flap closed");
     expect(logHas("51A7F3 autoclosed"), "the log says so");
@@ -316,11 +317,9 @@ static void scenario(const std::string& name) {
     expect(one().boardPresses == 1 && !one().open, "closed by hand unheard: nothing is sent");
   } else if (name == "cancel button") {
     start();
-    expect(post("/set", {{"flap", ""}, {"key", "buzzer"}, {"value", "1"}}) == 200, "the buzzer is switched on");
-    int before = sim::beeps;
     press(one());
     runFor(303);
-    expect(sim::beeps >= before + 1, "it sounds during the warning");
+    expect(slots[0].f.state == flap::WARNING, "in the middle of a warning");
     button();
     runFor(280);
     expect(one().boardPresses == 0 && one().open, "the button gives the whole time again");
@@ -443,8 +442,10 @@ static void scenario(const std::string& name) {
     expect(one().open, "with the warning");
     runFor(20);
     expect(!one().open, "then it closes");
+    sim::inReach["home"] = "hidden-word";
     post("/net", {{"ssid", "home"}, {"pass", "hidden-word"}});
     runFor(10);
+    expect(staUp, "the home network is joined");
     expect(get("/state").find("hidden-word") == std::string::npos && !logHas("hidden-word"), "the password is never shown");
   } else if (name == "add a flap" || name == "add a flap on a noisy air") {
     if (name != "add a flap") sim::noisePerSec = 600;
@@ -519,10 +520,10 @@ static void scenario(const std::string& name) {
     int before = fake.requests;
     runFor(5);
     expect(fake.requests > before && fake.last.find("\"kind\":\"press\"") != std::string::npos, "an event is told within seconds");
-    fake.settings = "set buzzer 1\nset warn 10\nflap 51A7F3 auto 1\nflap 51A7F3 delay 600\nflap 51A7F3 name Gl\xC3\xA4ser\nflap 999999 auto 1\nset launch 1\nnonsense\n";
+    fake.settings = "set buzzer 1\nset quiet 60\nset warn 10\nflap 51A7F3 auto 1\nflap 51A7F3 delay 600\nflap 51A7F3 name Gl\xC3\xA4ser\nflap 999999 auto 1\nset launch 1\nnonsense\n";
     fake.rev = 9;
     runFor(35);
-    expect(buzzer && warnS == 10 && slots[0].cfg.delayS == 600 && !strcmp(slots[0].name, "Gl\xC3\xA4ser"), "its settings are taken");
+    expect(warnS == 10 && slots[0].cfg.delayS == 600 && !strcmp(slots[0].name, "Gl\xC3\xA4ser"), "its settings are taken, and what the board does not know is passed over");
     runFor(560);
     expect(one().open, "10 minutes from the change");
     runFor(80);
@@ -726,10 +727,13 @@ static void scenario(const std::string& name) {
       expect(post("/set", {{"flap", "51A7F3"}, {"key", "auto"}, {"value", v}}) == 400 && slots[0].cfg.autoClose, "auto: 0 or 1");
     for (const char* v : {"", "60abc", "59", "3601", "99999999999999999999"})
       expect(post("/set", {{"flap", "51A7F3"}, {"key", "delay"}, {"value", v}}) == 400 && slots[0].cfg.delayS == 300, "delay: 60 to 3600");
-    expect(post("/set", {{"flap", ""}, {"key", "buzzer"}, {"value", "yes"}}) == 400 && !buzzer, "buzzer: 0 or 1");
+    for (const char* v : {"", "2", "61", "5s"})
+      expect(post("/set", {{"flap", ""}, {"key", "warn"}, {"value", v}}) == 400 && warnS == 5, "warn: 3 to 60");
     expect(post("/set", {{"flap", "51A7F3"}, {"key", "name"}, {"value", "   "}}) == 400, "a name needs a letter");
     expect(post("/set", {{"flap", "51A7F3"}, {"key", "name"}, {"value", "  Tassen "}}) == 200 && !strcmp(slots[0].name, "Tassen"), "and no spaces around it");
-    expect(post("/net", {{"ssid", ""}, {"pass", "secret"}}) == 400, "a password without a network");
+    expect(post("/net", {{"ssid", ""}, {"pass", "home-word"}}) == 400, "a password without a network");
+    expect(post("/net", {{"ssid", "home"}, {"pass", "seven77"}}) == 400 && !homeCount(), "a password that is too short");
+    expect(post("/net", {{"forget", "home"}}) == 400, "a network it does not know");
     expect(post("/net", {{"site", ""}, {"token", "key"}}) == 400, "a key without a website");
   } else if (name == "the page under another name") {
     start();
@@ -812,40 +816,18 @@ static void scenario(const std::string& name) {
     expect(one().open, "then the usual time counts");
     runFor(60);
     expect(!one().open && one().boardPresses == 2, "and it closes");
-  } else if (name == "no buzzer at night") {
-    start();
-    withSite();
-    post("/set", {{"flap", ""}, {"key", "buzzer"}, {"value", "1"}});
-    fake.settings = "set buzzer 1\nset warn 5\n";
-    fake.countdowns = "set quiet 7200\n";
-    runFor(65);
-    expect(quietS() > 7100 && FakeSite::num(fake.last, "quiet") > 7100, "the night begins, and the website is told");
-    int before = sim::beeps;
-    press(one());
-    runFor(303);
-    bool amber = false;
-    for (int i = 0; i < 5; i++) { runFor(0.1); amber |= sim::led == 0x783200; }
-    expect(amber, "the light warns");
-    button();
-    expect(logHas("51A7F3 kept_open") && sim::beeps == before, "without a sound, the button's neither");
-    runFor(400);
-    expect(!one().open && one().boardPresses == 1 && sim::beeps == before, "closed in silence");
-    fake.countdowns = "set quiet 0\n";
-    press(one());
-    runFor(303);
-    expect(slots[0].f.state == flap::WARNING && sim::beeps > before && !quietS(), "in the morning it sounds again");
-  } else if (name == "countdowns without the website") {
+  } else if (name == "the hour without the website") {
     start();
     withSite();
     press(one());
-    fake.countdowns = "set quiet 1800\nflap 51A7F3 hold 3600\n";
+    fake.countdowns = "flap 51A7F3 hold 3600\n";
     runFor(5);
     fake.down = true;
-    for (const char* bad : {"set quiet 86401", "set quiet -1", "set quiet", "flap 51A7F3 hold 14401", "flap 51A7F3 hold 1x", "flap 51A7F3 hold"})
+    for (const char* bad : {"flap 51A7F3 hold 14401", "flap 51A7F3 hold -1", "flap 51A7F3 hold 1x", "flap 51A7F3 hold"})
       siteApply(String("flaps 1\nrev 2\n") + bad + "\nend\n");
-    expect(quietS() > 1700 && slots[0].f.pausedS(millis()) > 3500, "values that make no sense change nothing");
+    expect(slots[0].f.pausedS(millis()) > 3500, "values that make no sense change nothing");
     runFor(3500);
-    expect(one().open && !quietS(), "both run down by themselves");
+    expect(one().open && slots[0].f.pausedS(millis()) < 100, "it runs down by itself");
     runFor(100 + 330);
     expect(!one().open && one().boardPresses == 1, "and the flap closes though the website is gone");
     fake.down = false;
@@ -853,11 +835,11 @@ static void scenario(const std::string& name) {
     press(one());
     runFor(5);
     restart();
-    expect(!quietS() && !slots[0].f.pausedS(millis()), "a restart forgets them");
+    expect(!slots[0].f.pausedS(millis()), "a restart forgets it");
     runFor(20);
-    expect(quietS() && slots[0].f.pausedS(millis()), "until the website's next answer");
+    expect(slots[0].f.pausedS(millis()), "until the website's next answer");
     post("/net", {{"site", "https://new.example"}, {"token", "other"}});
-    expect(!quietS() && !slots[0].f.pausedS(millis()), "and they go with the website");
+    expect(!slots[0].f.pausedS(millis()), "and it goes with the website");
   } else if (name == "watched") {
     start();
     press(one());
@@ -878,6 +860,102 @@ static void scenario(const std::string& name) {
     expect(watched < 0 && one().boardPresses == 0, "it ends by itself");
     runFor(320);
     expect(!one().open && one().boardPresses == 1 && moduleFaults == 0, "and the flap is closed as always");
+  } else if (name == "two home networks") {
+    sim::inReach = {{"home", "home-word"}, {"attic", "attic-word"}};
+    start();
+    post("/net", {{"ssid", "home"}, {"pass", "home-word"}});
+    runFor(5);
+    expect(staUp && logHas("on home network 1 of 1"), "the first is joined");
+    post("/net", {{"ssid", "attic"}, {"pass", "attic-word"}});
+    runFor(5);
+    expect(staUp && logHas("on home network 2 of 2"), "a new one is tried at once");
+    runFor(100);
+    expect(!sim::apUp, "the board's own network is off");
+    sim::inReach.erase("attic");
+    press(one());
+    runFor(70);
+    expect(staUp && homeNow == 0 && logCount("home network 2 of 2: not found") == 1, "out of reach: the other one takes over");
+    int joins = sim::joins;
+    runFor(600);
+    expect(sim::joins == joins && !one().open, "it stays there, and the flap is closed as always");
+    sim::routerUp = false;
+    runFor(300);
+    expect(sim::apUp && logCount("home network 1 of 2: not found") == 1, "neither in reach: the board's own network, and no line for every try");
+    sim::routerUp = true;
+    sim::inReach = {{"attic", "attic-word"}};
+    runFor(200);
+    expect(staUp && homeNow == 1 && !sim::apUp, "whichever comes back is joined");
+    std::string s = get("/state");
+    expect(balanced(s) && s.find("\"homes\":[{\"ssid\":\"home\",\"result\":\"not found\"},{\"ssid\":\"attic\",\"result\":\"connected\"}]") != std::string::npos,
+           "the page shows both");
+    restart();
+    runFor(70);
+    expect(staUp && homeCount() == 2 && homeNow == 1, "both are kept through a restart");
+    joins = sim::joins;
+    expect(post("/net", {{"forget", "home"}}) == 200 && homeCount() == 1 && homeNow == 0, "one is removed");
+    runFor(60);
+    expect(staUp && sim::joins == joins, "the other one stays joined");
+    for (const char* more : {"b", "c", "d"}) post("/net", {{"ssid", more}, {"pass", "some-word"}});
+    expect(homeCount() == 4 && post("/net", {{"ssid", "e"}, {"pass", "some-word"}}) == 400, "there is room for four");
+    for (const char* gone : {"attic", "d", "b", "c"}) expect(post("/net", {{"forget", gone}}) == 200, "all are removed");
+    runFor(5);
+    expect(!homeCount() && !staUp && !staOn && sim::apUp && balanced(get("/state")), "then the board opens its own again");
+  } else if (name == "a wrong password") {
+    sim::inReach = {{"home", "home-word"}, {"attic", "attic-word"}};
+    start();
+    post("/net", {{"ssid", "home"}, {"pass", "not-the-word"}});
+    runFor(130);
+    expect(!staUp && logCount("home network 1 of 1: the password was not accepted") == 1, "it is said once");
+    expect(sim::apUp && get("/state").find("the password was not accepted") != std::string::npos, "also on the page, which stays in reach");
+    post("/net", {{"ssid", "attic"}, {"pass", "attic-word"}});
+    runFor(5);
+    expect(staUp && homeNow == 1, "the other network does not wait for it");
+    post("/net", {{"ssid", "home"}, {"pass", "home-word"}});
+    runFor(5);
+    expect(staUp && homeNow == 0 && homeCount() == 2, "the right one replaces it");
+    post("/net", {{"ssid", "home"}, {"pass", ""}});
+    runFor(5);
+    expect(staUp && homes[0].pass == "home-word", "left empty it stays as it was");
+  } else if (name == "set up over USB") {
+    sim::inReach = {{"My home 5", "word with spaces"}, {"attic", "attic-word"}};
+    sim::site = [](const std::string& u, const std::string& a, const std::string& b) { return fake.answer(u, a, b); };
+    start();
+    auto type = [](const std::string& line) {   // what the board answers
+      size_t from = sim::serialOut.size();
+      for (char c : line + "\n") sim::serialIn.push_back(c);
+      runFor(0.1);
+      return sim::serialOut.substr(from);
+    };
+    auto good = [&](const std::string& line) { return type(line).find("ok") == 0; };
+    expect(good("net My home 5\tword with spaces"), "a network");
+    runFor(3);
+    expect(staUp && homeNow == 0, "is joined");
+    expect(good("net attic\tattic-word\r"), "another one");
+    runFor(3);
+    expect(staUp && homeNow == 1 && homeCount() == 2, "is joined too");
+    expect(good("web https://flaps.example\tkey"), "the website");
+    runFor(5);
+    expect(siteEver && logCount("website: it answers") == 1, "answers");
+    expect(type("net attic\tshort").find("8 to 63") != std::string::npos && homes[1].pass == "attic-word", "a bad password is refused");
+    expect(type("nonsense").find("What?") == 0 && type("net").find("missing") != std::string::npos, "so is what makes no sense");
+    expect(type("net " + std::string(400, 'x')).find("too long") != std::string::npos && homeCount() == 2, "and a line without an end");
+    std::string s = type("s");
+    expect(s[0] == '{' && s.find(VERSION) != std::string::npos, "'s' still gives the state");
+    for (char c : std::string("net half")) sim::serialIn.push_back(c);
+    runFor(11);
+    expect(type("s")[0] == '{', "also after half a line");
+    expect(good("forget My home 5") && homeCount() == 1 && homes[0].ssid == "attic", "a network is removed");
+    for (const char* secret : {"My home 5", "word with", "attic", "Bearer", "flaps.example"})
+      expect(!logHas(secret), "nothing of it is repeated or logged");
+  } else if (name == "one network from an earlier version") {
+    sim::nvs["seeded"] = "1";
+    sim::nvs["ssid"] = "home";
+    sim::nvs["pass"] = "home-word";
+    start();
+    expect(staUp && homeCount() == 1 && !sim::apUp, "it is kept and joined");
+    post("/net", {{"ssid", "attic"}, {"pass", "attic-word"}});
+    runFor(35);
+    expect(staUp && homeNow == 0 && homeCount() == 2, "and comes back when a new one is not there");
   }
 
   for (const std::string& p : problems) expect(false, p.c_str());
@@ -909,11 +987,11 @@ static int realSite(const char* url, const char* token) {
   bool countdowns = false;
   sim::site = [&](const std::string& u, const std::string& a, const std::string& b) {
     sim::Reply r = curl(u, a, b);
-    countdowns |= r.body.find("\nset quiet ") != std::string::npos;
+    countdowns |= r.body.find(" hold ") != std::string::npos;
     return r;
   };
   start();
-  post("/net", {{"ssid", "home"}, {"pass", "secret"}});
+  post("/net", {{"ssid", "home"}, {"pass", "home-word"}});
   post("/net", {{"site", url}, {"token", token}});
   runFor(10);
   expect(siteCode == 200 && siteEver && !settingsDirty && settingsRev > 0, "the website answers the board");
@@ -925,15 +1003,15 @@ static int realSite(const char* url, const char* token) {
   post("/set", {{"flap", "51A7F3"}, {"key", "name"}, {"value", "Gl\xC3\xA4ser \"oben\" <1>"}});
   runFor(40);
   expect(!settingsDirty && slots[0].cfg.delayS == 420, "a change on the board is taken by the website");
-  printf("delay %d warn %d buzzer %d name %s rev %lu\n", slots[0].cfg.delayS, warnS, buzzer, slots[0].name, (unsigned long)settingsRev);
+  printf("delay %d warn %d name %s rev %lu\n", slots[0].cfg.delayS, warnS, slots[0].name, (unsigned long)settingsRev);
   fflush(stdout);
   if (getchar() == EOF) return failures != 0;   // the caller changes settings on the website, then sends a line
   runFor(40);
-  printf("delay %d warn %d buzzer %d name %s rev %lu\n", slots[0].cfg.delayS, warnS, buzzer, slots[0].name, (unsigned long)settingsRev);
+  printf("delay %d warn %d name %s rev %lu\n", slots[0].cfg.delayS, warnS, slots[0].name, (unsigned long)settingsRev);
   fflush(stdout);
-  if (!countdowns || getchar() == EOF) return failures != 0;   // the same for a website that knows "hold" and "quiet"
+  if (!countdowns || getchar() == EOF) return failures != 0;   // the same for a website that knows "hold"
   runFor(40);
-  printf("hold %lu quiet %lu\n", (unsigned long)slots[0].f.pausedS(millis()), (unsigned long)quietS());
+  printf("hold %lu\n", (unsigned long)slots[0].f.pausedS(millis()));
   return failures != 0;
 }
 
@@ -947,7 +1025,8 @@ int main(int argc, char** argv) {
                        "a silent drive beside another", "neither open nor closed", "the last moment", "a button that sticks", "pressed during the question",
                        "silent after the press", "closed by the third switch", "close now, then nothing", "while adding a flap",
                        "values that make no sense", "the page under another name", "the website is changed", "after 50 days",
-                       "kept open for an hour", "no buzzer at night", "countdowns without the website", "watched"};
+                       "kept open for an hour", "the hour without the website", "watched", "two home networks",
+                       "a wrong password", "set up over USB", "one network from an earlier version"};
   int bad = 0, ran = 0, running = 0;
   long cores = std::max(1L, sysconf(_SC_NPROCESSORS_ONLN));
   auto wait1 = [&]() {
