@@ -1,0 +1,259 @@
+// The rules (flap.h) and the radio facts (blum.h) on their own.
+#include <cstdio>
+#include <vector>
+#include "../flap.h"
+
+static int failures = 0, checks = 0;
+#define CHECK(c) do { checks++; if (!(c)) { std::printf("%s:%d: %s\n", __FILE__, __LINE__, #c); failures++; } } while (0)
+
+struct Log : flap::Sink {
+  std::vector<flap::Kind> all;
+  void event(flap::Kind k, int) override { all.push_back(k); }
+  int count(flap::Kind k) const { int n = 0; for (auto x : all) n += x == k; return n; }
+};
+
+// A flap with a drive that answers and obeys as told, second by second.
+struct Bench {
+  flap::Flap f;
+  flap::Settings cfg;
+  Log log;
+  uint32_t t = 0;
+  blum::Position real = blum::CLOSED;     // what the drive answers
+  flap::Outcome sendEnds = flap::ACKED;
+  bool closes = true;                     // a send closes the flap
+  int sends = 0, unsafeSends = 0;         // unsafe: not right after an answer "open"
+  uint32_t lastSend = 0, asked = 0;
+  blum::Position told = blum::SILENT;
+  explicit Bench(uint32_t t0 = 0) : t(t0) { f.start(t); }
+  void run(uint32_t ms) {
+    for (uint32_t end = t + ms; (int32_t)(end - t) > 0; t += 100) {
+      flap::Act a = f.tick(t, cfg);
+      if (a == flap::ASK) { told = real; asked = t; }
+      if (a == flap::ASK) f.onPosition(t, real, real == blum::OPEN ? 3 : (real == blum::CLOSED ? 1 : 7), cfg, 5, log);
+      if (a == flap::SEND) {
+        sends++;
+        lastSend = t;
+        if (told != blum::OPEN || t - asked > 1500) unsafeSends++;
+        if (sendEnds != flap::NOT_SENT && closes) real = blum::CLOSED;
+        f.onSent(t, sendEnds, log);
+      }
+    }
+  }
+  void press() { real = real == blum::OPEN ? blum::CLOSED : blum::OPEN; f.onPress(t, log); }
+};
+
+int main() {
+  using namespace flap;
+  {  // opened, forgotten, closed after 5 minutes and the warning
+    Bench b;
+    b.run(5000);
+    CHECK(b.f.state == CLOSED);
+    b.press();
+    uint32_t opened = b.t;
+    b.run(290000);
+    CHECK(b.f.state == OPEN && b.sends == 0);
+    b.run(30000);
+    CHECK(b.sends == 1 && b.f.state == CLOSED && b.log.count(K_AUTOCLOSED) == 1);
+    CHECK(b.lastSend - opened >= 305000 && b.lastSend - opened < 307000);
+  }
+  {  // the same across the 49.7 day turn of millis()
+    Bench b(0xFFFFFFFFu - 100000);
+    b.run(5000);
+    b.press();
+    b.run(320000);
+    CHECK(b.sends == 1 && b.f.state == CLOSED);
+  }
+  {  // closed by hand in time: nothing is sent
+    Bench b;
+    b.run(5000);
+    b.press();
+    b.run(200000);
+    b.press();
+    b.run(1200000);
+    CHECK(b.sends == 0 && b.f.state == CLOSED);
+  }
+  {  // a press nobody heard: found open by the question, closed all the same
+    Bench b;
+    b.run(5000);
+    b.real = blum::OPEN;
+    b.run(60000 + 300000 + 25000);
+    CHECK(b.sends == 1 && b.f.state == CLOSED);
+  }
+  {  // closed in silence just before the end: the last question sees it
+    Bench b;
+    b.run(5000);
+    b.press();
+    b.run(303000);
+    CHECK(b.f.state == WARNING);
+    b.real = blum::CLOSED;
+    b.run(60000);
+    CHECK(b.sends == 0 && b.f.state == CLOSED);
+  }
+  {  // the button gives the whole time again, also during the warning
+    Bench b;
+    b.run(5000);
+    b.press();
+    b.run(302000);
+    CHECK(b.f.state == WARNING && b.f.keepOpen(b.t, b.log));
+    b.run(295000);
+    CHECK(b.sends == 0);
+    b.run(20000);
+    CHECK(b.sends == 1);
+    CHECK(!b.f.keepOpen(b.t, b.log));   // closed: nothing to keep
+  }
+  {  // a press during the warning takes it back
+    Bench b;
+    b.run(5000);
+    b.press();
+    b.run(302000);
+    CHECK(b.f.state == WARNING);
+    b.press();
+    b.run(600000);
+    CHECK(b.sends == 0 && b.f.state == CLOSED);
+  }
+  {  // something in the way: one send, then the board waits for a person
+    Bench b;
+    b.closes = false;
+    b.run(5000);
+    b.press();
+    b.run(3600000);
+    CHECK(b.sends == 1 && b.f.state == BLOCKED && b.log.count(K_BLOCKED) == 1);
+    b.press();                            // closed by the person
+    b.closes = true;
+    b.run(60000);
+    CHECK(b.f.state == CLOSED);
+    b.press();                            // and the next time it works again
+    b.run(320000);
+    CHECK(b.sends == 2 && b.f.state == CLOSED);
+  }
+  {  // never acknowledged: three tries a minute apart, then it stops
+    Bench b;
+    b.sendEnds = NOT_SENT;
+    b.run(5000);
+    b.press();
+    b.run(3600000);
+    CHECK(b.sends == 3 && b.f.state == BLOCKED);
+  }
+  {  // the acknowledgement was lost, the flap closed: not sent again
+    Bench b;
+    b.sendEnds = UNSURE;
+    b.run(5000);
+    b.press();
+    b.run(3600000);
+    CHECK(b.sends == 1 && b.f.state == CLOSED);
+  }
+  {  // no answer from the drive: never a send, reported once
+    Bench b;
+    b.run(5000);
+    b.press();
+    b.real = blum::SILENT;
+    b.run(3600000);
+    CHECK(b.sends == 0 && b.log.count(K_SILENT) == 1);
+    b.real = blum::OPEN;
+    b.run(400000);
+    CHECK(b.log.count(K_ANSWERS) == 1 && b.sends == 1);
+  }
+  {  // a position that is neither open nor closed: never a send, reported once
+    Bench b;
+    b.run(5000);
+    b.press();
+    b.real = blum::ODD;
+    b.run(3600000);
+    CHECK(b.sends == 0 && b.log.count(K_ODD) == 1 && b.f.state == OPEN);
+  }
+  {  // auto-close off, then on: the whole time from then on
+    Bench b;
+    b.cfg.autoClose = false;
+    b.run(5000);
+    b.press();
+    b.run(7200000);
+    CHECK(b.sends == 0 && b.f.state == OPEN && b.f.left(b.t, b.cfg) == -1);
+    b.cfg.autoClose = true;
+    b.f.recount(b.t);
+    CHECK(b.f.left(b.t, b.cfg) == 300);
+    b.run(299000);
+    CHECK(b.sends == 0);
+    b.run(12000);
+    CHECK(b.sends == 1);
+  }
+  {  // "close now", auto-close off: with the warning, and only an open flap
+    Bench b;
+    b.cfg.autoClose = false;
+    b.run(5000);
+    CHECK(!b.f.closeNow(b.t));
+    b.press();
+    b.run(20000);
+    CHECK(b.f.closeNow(b.t));
+    b.run(4000);
+    CHECK(b.f.state == WARNING && b.sends == 0);
+    b.run(3000);
+    CHECK(b.sends == 1);
+  }
+  {  // "close now" on a flap that is in fact closed
+    Bench b;
+    b.run(5000);
+    b.press();
+    b.run(20000);
+    b.real = blum::CLOSED;
+    CHECK(b.f.closeNow(b.t));
+    b.run(20000);
+    CHECK(b.sends == 0 && b.f.state == CLOSED);
+  }
+  {  // Blum's limit: 9 moves in 10 minutes and the board rests
+    Bench b;
+    b.cfg.delayS = 60;
+    b.run(5000);
+    for (int i = 0; i < 9; i++) { b.press(); b.run(15000); }
+    CHECK(b.f.state == OPEN);
+    b.run(60000);
+    CHECK(b.sends == 0 && b.log.count(K_RESTING) >= 1);
+    b.run(600000);
+    CHECK(b.sends == 1 && b.f.state == CLOSED);
+  }
+  {  // years of random events: never a send without a fresh "open"
+    uint32_t seed = 7;
+    auto rnd = [&]() { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; return seed; };
+    Bench b;
+    b.cfg.delayS = 60;
+    int total = 0;
+    for (int i = 0; i < 20000; i++) {
+      switch (rnd() % 10) {
+        case 0: b.press(); break;
+        case 1: b.real = (blum::Position)(rnd() % 4); break;   // moved by hand, or trouble
+        case 2: b.f.keepOpen(b.t, b.log); break;
+        case 3: b.f.closeNow(b.t); break;
+        case 4: b.sendEnds = (Outcome)(rnd() % 3); b.closes = rnd() % 4; break;
+        case 5: b.f.recount(b.t); break;
+        case 6: b.f.postpone(b.t, rnd() % 5000); break;
+        default: if (b.real == blum::SILENT || b.real == blum::ODD) b.real = blum::OPEN;
+      }
+      b.run(rnd() % 90000);
+      total = b.f.moves(b.t);
+      CHECK(total <= 12);
+    }
+    CHECK(b.sends > 100 && b.unsafeSends == 0);
+  }
+
+  // The drive's answers, as recorded on 28.12.2026.
+  const uint8_t link[3] = {0x51, 0xA7, 0xF3};
+  uint8_t raw = 0;
+  const uint8_t open[] = {0xF3, 0xA7, 0x51, 0xB0, 0x02, 0x2A, 0x03}, closed[] = {0xF3, 0xA7, 0x51, 0xB0, 0x02, 0xA7, 0x01};
+  const uint8_t other[] = {0xF4, 0xA7, 0x51, 0xB0, 0x02, 0xA7, 0x03}, odd[] = {0xF3, 0xA7, 0x51, 0xB0, 0x02, 0xA7, 0x02};
+  CHECK(blum::position(link, open, 7, &raw) == blum::OPEN && raw == 3);
+  CHECK(blum::position(link, closed, 7, &raw) == blum::CLOSED);
+  CHECK(blum::position(link, other, 7, &raw) == blum::SILENT);   // another drive's
+  CHECK(blum::position(link, odd, 7, &raw) == blum::ODD && raw == 2);
+  CHECK(blum::position(link, open, 0, &raw) == blum::SILENT);
+  // The switch's counter shows the presses nobody heard.
+  blum::Presses p;
+  uint8_t down[7] = {0xF4, 0xDC, 0x92, 0x0A, 0x02, 1, 0}, up[14] = {0xF4, 0xDC, 0x92, 0x0B, 0x02, 1, 0, 0, 0, 0, 0, 5, 0x10, 0};
+  CHECK(p.note(blum::TYPE_DOWN, down, 1000) && !p.note(blum::TYPE_DOWN, down, 1010));
+  CHECK(!p.note(blum::TYPE_UP, up, 1100) && !p.note(blum::TYPE_UP, up, 1110));
+  up[11] = 8;
+  CHECK(p.note(blum::TYPE_UP, up, 9000) && p.heard == 2 && p.missed == 2);
+  // Wi-Fi channels against 2404 and 2452 MHz.
+  CHECK(blum::wifiClash(1) && !blum::wifiClash(6) && blum::wifiClash(9) && blum::wifiClash(11) && !blum::wifiClash(13));
+
+  std::printf("rules: %d checks, %d failed\n", checks, failures);
+  return failures != 0;
+}

@@ -77,11 +77,17 @@ class String {
     return from < s_.size() && to > from ? String(s_.substr(from, to - from)) : String();
   }
   long toInt() const { return atol(s_.c_str()); }
+  int indexOf(char c, unsigned from = 0) const {
+    size_t at = s_.find(c, from);
+    return at == std::string::npos ? -1 : (int)at;
+  }
+  void setCharAt(unsigned i, char c) { if (i < s_.size()) s_[i] = c; }
   String& operator+=(const String& o) { s_ += o.s_; return *this; }
   String& operator+=(const char* o) { s_ += o; return *this; }
   String& operator+=(char c) { s_ += c; return *this; }
   bool operator==(const char* o) const { return s_ == o; }
   bool operator!=(const char* o) const { return s_ != o; }
+  bool operator!=(const String& o) const { return s_ != o.s_; }
   friend String operator+(const String& a, const String& b) { return String(a.s_ + b.s_); }
   friend String operator+(const String& a, const char* b) { return String(a.s_ + b); }
   friend String operator+(const char* a, const String& b) { return String(std::string(a) + b.s_); }
