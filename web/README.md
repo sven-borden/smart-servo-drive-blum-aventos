@@ -94,7 +94,7 @@ computer, against it. That last one needs a C++ compiler.
 One passphrase opens the site for 180 days on a browser. Ten wrong tries from one
 address, or one IPv6 connection, close the door to it for 15 minutes. At
 borden.ch the proxies do not pass the visitor's address on, so all visitors count
-as one, with 100 tries. A new passphrase logs every browser out. The phones that
+as one, with 100 tries. From everywhere together it is 600. A new passphrase logs every browser out. The phones that
 receive messages are listed in the settings and removed there.
 
 The board has a key of its own, of which the database keeps only the hash; "Make

@@ -25,9 +25,11 @@ The recorded press is a toggle: sent to a closed flap it would open it. So:
 - the message that moves the flap is sent once. The radio chip's own
   retransmissions carry the same packet number, which the receiver counts as one;
 - a press that was acknowledged but did not close the flap is not repeated:
-  something is in the way. The light stays amber until someone presses the switch;
-- a drive that stops answering, or answers neither open nor closed, is asked once
-  a minute, and nothing is sent. The light stays amber and the page says why;
+  something is in the way. The light stays amber until someone presses the switch,
+  closes the flap or taps "Close now";
+- a drive that stops answering, or answers neither open nor closed, is asked every
+  15 s and after the fifth time once a minute, and nothing is sent. The light then
+  stays amber and the page says why;
 - a press that never reached the drive is tried again after a minute, with a new
   warning, three times at most;
 - the board stays one move under Blum's limit of 10 in 10 minutes.
@@ -70,7 +72,7 @@ Both are optional.
 It shows each flap, changes the settings, adds a flap, and joins the home Wi-Fi
 and the website. The board keeps up to four home networks: it stays on the one it
 found, and when that one is lost it tries it again first, then the others by
-turns, every half minute. Anyone on the same network can open it; it has no password of
+turns, every half minute, or every minute while its own Wi-Fi is on. Anyone on the same network can open it; it has no password of
 its own. It answers only to its address and to the names a home network gives it
 (`flaps`, `flaps.local`, `flaps.home` and the like), so that another website
 cannot reach it through a browser.
