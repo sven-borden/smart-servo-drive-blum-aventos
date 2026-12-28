@@ -1,0 +1,87 @@
+partdown 3
+part "Lid" {
+  use base = part("base.part")
+  material "PLA"
+  color "#f4f1ea"
+  made by print(walls: 3, infill: 25)
+
+  // Z = 0 is the rim of the base. The plate lies above it, and the rest hangs down into the box.
+  param plate = 2 mm in 1.6..3 mm "Lid thickness"
+  // why: 0.2 mm a side let printed parts slide, and 0.1 mm jammed them
+  param play = 0.2 mm in 0.1..0.4 mm "Gap between lid and box"
+
+  // rough: the light is placed from the photo of the board
+  param light_x = -15 mm in -25..25 mm "Light, across"
+  param light_y = 14.5 mm in -35..35 mm "Light, along"
+  param light_size = 14 mm in 6..20 mm "Light window size"
+  // why: three layers of 0.2 mm let the light of the board shine through white or natural plastic
+  param light_t = 0.6 mm in 0.4..1.2 mm "Light window thickness"
+
+  // rough: 12.2 mm suits the usual 12 mm panel push button. Set it to the one that is bought
+  param button_d = 12.2 mm in 6..19 mm "Button hole"
+  param button_x = 15 mm in -20..22 mm "Button, across"
+  param button_y = -22 mm in -30..30 mm "Button, along"
+  param buzzer_x = 15 mm in -20..22 mm "Buzzer holes, across"
+  param buzzer_y = 5 mm in -30..30 mm "Buzzer holes, along"
+
+  // rough: the BOOT button is placed from the photo of the board
+  param boot_x = -7.4 mm in -25..25 mm "BOOT pinhole, across"
+  param boot_y = 26.6 mm in -35..38 mm "BOOT pinhole, along"
+
+  let left = base.left
+  let right = base.right
+  let back = base.back
+  let mid = base.mid
+
+  sketch plan on xy { outline = rect(base.inside_w + 2 * base.wall, base.inside_l + 2 * base.wall, center: [mid, 0], corner: 3 mm) }
+  lid = extrude(plan, plate)
+  top_edge = chamfer(edges(lid.top, lid.sides), 0.6 mm)
+
+  // This tongue closes the wall above the USB ports
+  let tongue_l = base.room - base.usb_low - base.usb_h
+  sketch tongue_plan on xy(0.5 mm) {
+    tongue = rect(base.usb_w - 2 * play - 0.1 mm, base.wall, center: [base.usb_mid, back + base.wall / 2])
+    inner = rect(base.usb_w - 5 mm, 1.5 mm, center: [base.usb_mid + 1 mm, back - 0.6 mm])
+  }
+  usb_tongue = extrude(tongue_plan, tongue_l + 0.5 mm, down: true)
+
+  // Low ribs find the way into the box
+  sketch rib_plan on xy(0.5 mm) {
+    front = rect(40 mm, 1.6 mm, center: [mid, -back + play + 0.8 mm])
+    side_left = rect(1.6 mm, 24 mm, center: [left + play + 0.8 mm, 0])
+    side_right = rect(1.6 mm, 24 mm, center: [right - play - 0.8 mm, 0])
+  }
+  ribs = extrude(rib_plan, 3.5 mm, down: true)
+
+  // Four springy fingers with a catch click into the grooves of the base.
+  // why: 1.5 mm thick and 15 mm long keeps the stretch near 0.7 % in PLA, across the layers, also in a tight print
+  let finger_t = 1.5 mm
+  let reach = 0.7 mm
+  let catch_low = -14.4 mm
+  let shape = formula(e, s, is: polygon([[e, 0.5 mm], [e, catch_low + 2 mm], [e - s * reach, catch_low + 1.3 mm], [e - s * reach, catch_low + 0.9 mm], [e + s * 0.5 mm, catch_low - 0.6 mm], [e + s * finger_t, catch_low - 0.6 mm], [e + s * finger_t, 0.5 mm]]))
+  sketch finger_plan on xz(-base.catch_y - 5 mm) {
+    finger_left = shape(left + play, 1)
+    finger_right = shape(right - play, -1)
+  }
+  fingers = extrude(finger_plan, 10 mm)
+  front_fingers = mirror(fingers, across: xz)
+
+  // Three posts hold the perfboard down. The fourth corner is under the ESP32 board.
+  sketch post_plan on xy(0.5 mm) {
+    posts = repeat(circle(d: 5 mm), at: [[base.board_w / 2 - 3 mm, base.board_l / 2 - 3 mm], [base.board_w / 2 - 3 mm, -base.board_l / 2 + 3 mm], [-base.board_w / 2 + 3 mm, -base.board_l / 2 + 3 mm]])
+  }
+  hold_down = extrude(post_plan, base.room + 0.5 mm - 0.3 mm, down: true)
+  post_foot = fillet(edges(lid.bottom, hold_down, concave), 1 mm)
+
+  sketch light_plan on xy(plate - light_t) { light = rect(light_size, light_size, center: [light_x, light_y], corner: 2 mm) }
+  light_window = cut(light_plan, depth: plate - light_t + 0.1 mm)
+
+  button_hole = hole(lid.top, at: [button_x, button_y], d: button_d)
+  buzzer_holes = hole(lid.top, at: [[buzzer_x, buzzer_y]], d: 2 mm)
+  buzzer_ring = hole(lid.top, at: ring(center: [buzzer_x, buzzer_y], d: 9 mm, count: 6), d: 2 mm)
+  boot_pinhole = hole(lid.top, at: [boot_x, boot_y], d: 3 mm)
+
+  frame rim_frame = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+  frame button_seat = axis(button_hole, at: lid.top)
+  frame print_bed = place(lid.top, at: [0, 0])
+}
