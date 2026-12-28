@@ -13,7 +13,8 @@ optional: they add settings from anywhere and a history.
    moving, and asks the drive. It also asks once a minute, so a press it did not
    hear costs at most a minute.
 2. Open for 5 minutes: the light blinks amber for 5 s, and the buzzer sounds if
-   it is switched on.
+   it is switched on. The website can keep a flap open for an hour, and the buzzer
+   silent at night.
 3. The board asks once more. Only if the answer is "open" does it send the press.
 4. After 12 s it asks what came of it.
 
@@ -111,7 +112,7 @@ switch is listened to while its warning runs and while it closes.
 | `esb.h` | the frame decoder, a copy of `../nrf24_check/esb.h` |
 
 `test/run.sh` runs the rules and then the whole sketch against simulated flaps on
-a computer: 38 situations, among them a lost acknowledgement, an obstacle, a
+a computer: 41 situations, among them a lost acknowledgement, an obstacle, a
 drive out of reach, a tap at the last moment, a power cut and a website that is
 down.
 
@@ -143,6 +144,8 @@ set warn 5
 flap 51A7F3 auto 1
 flap 51A7F3 delay 300
 flap 51A7F3 name Glasses
+set quiet 28800
+flap 51A7F3 hold 3540
 end
 ```
 
@@ -152,6 +155,15 @@ number is not the one it has, unless something was changed on the board since
 change that was, so a message repeated because its answer got lost does not undo
 what was changed on the website meanwhile. `ack` is the last event stored.
 There is no line that moves a flap: the website cannot do that.
+
+`quiet` and `hold` are no settings but countdowns, in seconds, and are taken from
+every answer whatever `rev` says. `quiet` (0 to 86400): the buzzer makes no sound,
+the light warns as usual. `hold` (0 to 14400): the flap is not closed by itself,
+also if it is closed and opened again meanwhile; "Close now" on the board's page
+still works. When it ends, the whole time counts again. 0 ends either at once, a
+missing line changes nothing. The board counts them down by itself, so they end
+without the website too; they are not kept through a restart, and the website's
+next answer brings them back. The board tells what is left under the same names.
 
 ## Not known yet
 

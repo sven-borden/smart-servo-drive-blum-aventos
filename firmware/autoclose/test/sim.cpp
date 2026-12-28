@@ -171,7 +171,7 @@ static void restart() {   // the globals as after a power cut
   eventSeq = siteAcked = siteSeenSeq = 0;
   learn = L_OFF;
   siteState = SITE_IDLE;
-  settingsRev = 0;
+  settingsRev = quietUntilS = 0;
   settingsDirty = buzzer = staUp = false;
   setup();
 }
@@ -228,7 +228,7 @@ static void start() {
 struct FakeSite {
   int rev = 1, requests = 0;
   std::string settings = "set buzzer 0\nset warn 5\nflap 51A7F3 auto 1\nflap 51A7F3 delay 300\nflap 51A7F3 name Flap 1\n";
-  std::string last;
+  std::string countdowns, last;
   bool down = false;
   std::set<long> seqs;
   int doubles = 0;
@@ -249,7 +249,7 @@ struct FakeSite {
       if (!seqs.insert(n).second) doubles++;
       top = std::max(top, n);
     }
-    return {200, "flaps 1\nrev " + std::to_string(rev) + "\nack " + std::to_string(top) + "\n" + settings + "end\n"};
+    return {200, "flaps 1\nrev " + std::to_string(rev) + "\nack " + std::to_string(top) + "\n" + settings + countdowns + "end\n"};
   }
 };
 static FakeSite fake;
@@ -774,6 +774,90 @@ static void scenario(const std::string& name) {
     expect(FakeSite::num(s, "up") >= 4320100 && FakeSite::num(s, "up") < 4320110, "the time since the start is right");
     size_t at = s.find("\"kind\":\"boot\"");
     expect(at != std::string::npos && FakeSite::num(s.substr(s.rfind("\"seq\"", at)), "ago") <= 106, "and so are the events'");
+  } else if (name == "kept open for an hour") {
+    start();
+    withSite();
+    press(one());
+    runFor(303);
+    expect(slots[0].f.state == flap::WARNING, "in the middle of a warning");
+    uint64_t end = sim::nowUs + 3600000000ull;
+    auto count = [&] {   // as the website does: what is left, with every answer
+      long s = sim::nowUs < end ? (long)((end - sim::nowUs) / 1000000) : 0;
+      fake.countdowns = "flap 51A7F3 hold " + std::to_string(s) + "\nflap 999999 hold 5\n";
+    };
+    sim::site = [&](const std::string& u, const std::string& a, const std::string& b) { count(); return fake.answer(u, a, b); };
+    siteNextMs = millis();
+    runFor(1);
+    expect(slots[0].f.state == flap::OPEN && one().open, "the hour calls the warning off");
+    int writes = sim::nvsWrites;
+    runFor(1200);
+    std::string s = get("/state");
+    expect(FakeSite::num(s, "hold") > 2300 && FakeSite::num(s, "hold") < 2410 && FakeSite::num(s, "left") == -1, "the page says how long");
+    expect(FakeSite::num(fake.last, "hold") > 2300, "and so does the message to the website");
+    expect(sim::nvsWrites == writes, "without a write to the flash");
+    press(one());
+    runFor(60);
+    press(one());
+    post("/set", {{"flap", "51A7F3"}, {"key", "delay"}, {"value", "120"}});
+    fake.settings = "flap 51A7F3 delay 120\n";
+    runFor(600);
+    expect(one().open && one().boardPresses == 0, "closed, opened again, and a setting changed: it still counts");
+    expect(post("/act", {{"do", "close"}, {"flap", "51A7F3"}}) == 200, "close now");
+    runFor(40);
+    expect(!one().open && one().boardPresses == 1 && slots[0].f.pausedS(millis()) > 0, "closes it all the same");
+    press(one());
+    runFor((double)(end - sim::nowUs) / 1e6);
+    expect(one().open, "open to the end of the hour");
+    runFor(110);
+    expect(one().open, "then the usual time counts");
+    runFor(60);
+    expect(!one().open && one().boardPresses == 2, "and it closes");
+  } else if (name == "no buzzer at night") {
+    start();
+    withSite();
+    post("/set", {{"flap", ""}, {"key", "buzzer"}, {"value", "1"}});
+    fake.settings = "set buzzer 1\nset warn 5\n";
+    fake.countdowns = "set quiet 7200\n";
+    runFor(65);
+    expect(quietS() > 7100 && FakeSite::num(fake.last, "quiet") > 7100, "the night begins, and the website is told");
+    int before = sim::beeps;
+    press(one());
+    runFor(303);
+    bool amber = false;
+    for (int i = 0; i < 5; i++) { runFor(0.1); amber |= sim::led == 0x783200; }
+    expect(amber, "the light warns");
+    button();
+    expect(logHas("51A7F3 kept_open") && sim::beeps == before, "without a sound, the button's neither");
+    runFor(400);
+    expect(!one().open && one().boardPresses == 1 && sim::beeps == before, "closed in silence");
+    fake.countdowns = "set quiet 0\n";
+    press(one());
+    runFor(303);
+    expect(slots[0].f.state == flap::WARNING && sim::beeps > before && !quietS(), "in the morning it sounds again");
+  } else if (name == "countdowns without the website") {
+    start();
+    withSite();
+    press(one());
+    fake.countdowns = "set quiet 1800\nflap 51A7F3 hold 3600\n";
+    runFor(5);
+    fake.down = true;
+    for (const char* bad : {"set quiet 86401", "set quiet -1", "set quiet", "flap 51A7F3 hold 14401", "flap 51A7F3 hold 1x", "flap 51A7F3 hold"})
+      siteApply(String("flaps 1\nrev 2\n") + bad + "\nend\n");
+    expect(quietS() > 1700 && slots[0].f.pausedS(millis()) > 3500, "values that make no sense change nothing");
+    runFor(3500);
+    expect(one().open && !quietS(), "both run down by themselves");
+    runFor(100 + 330);
+    expect(!one().open && one().boardPresses == 1, "and the flap closes though the website is gone");
+    fake.down = false;
+    runFor(400);
+    press(one());
+    runFor(5);
+    restart();
+    expect(!quietS() && !slots[0].f.pausedS(millis()), "a restart forgets them");
+    runFor(20);
+    expect(quietS() && slots[0].f.pausedS(millis()), "until the website's next answer");
+    post("/net", {{"site", "https://new.example"}, {"token", "other"}});
+    expect(!quietS() && !slots[0].f.pausedS(millis()), "and they go with the website");
   } else if (name == "watched") {
     start();
     press(one());
@@ -822,7 +906,12 @@ static sim::Reply curl(const std::string& url, const std::string& auth, const st
 }
 static int realSite(const char* url, const char* token) {
   cabinets.push_back(flapOne());
-  sim::site = curl;
+  bool countdowns = false;
+  sim::site = [&](const std::string& u, const std::string& a, const std::string& b) {
+    sim::Reply r = curl(u, a, b);
+    countdowns |= r.body.find("\nset quiet ") != std::string::npos;
+    return r;
+  };
   start();
   post("/net", {{"ssid", "home"}, {"pass", "secret"}});
   post("/net", {{"site", url}, {"token", token}});
@@ -841,6 +930,10 @@ static int realSite(const char* url, const char* token) {
   if (getchar() == EOF) return failures != 0;   // the caller changes settings on the website, then sends a line
   runFor(40);
   printf("delay %d warn %d buzzer %d name %s rev %lu\n", slots[0].cfg.delayS, warnS, buzzer, slots[0].name, (unsigned long)settingsRev);
+  fflush(stdout);
+  if (!countdowns || getchar() == EOF) return failures != 0;   // the same for a website that knows "hold" and "quiet"
+  runFor(40);
+  printf("hold %lu quiet %lu\n", (unsigned long)slots[0].f.pausedS(millis()), (unsigned long)quietS());
   return failures != 0;
 }
 
@@ -854,7 +947,7 @@ int main(int argc, char** argv) {
                        "a silent drive beside another", "neither open nor closed", "the last moment", "a button that sticks", "pressed during the question",
                        "silent after the press", "closed by the third switch", "close now, then nothing", "while adding a flap",
                        "values that make no sense", "the page under another name", "the website is changed", "after 50 days",
-                       "watched"};
+                       "kept open for an hour", "no buzzer at night", "countdowns without the website", "watched"};
   int bad = 0, ran = 0, running = 0;
   long cores = std::max(1L, sysconf(_SC_NPROCESSORS_ONLN));
   auto wait1 = [&]() {

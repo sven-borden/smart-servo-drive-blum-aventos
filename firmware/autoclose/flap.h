@@ -83,8 +83,9 @@ class Flap {
 
   // What to do now. After ASK the caller must call onPosition(), after SEND onSent().
   Act tick(uint32_t now, const Settings& cfg) {
+    if (paused_ && reached(now, pausedUntil_)) endPause(now);
     if (state == WARNING) {
-      if (!cfg.autoClose && !forced_) {
+      if (!counting(cfg)) {
         enter(OPEN, now);
       } else if (reached(now, warnUntil_)) {
         if (!goSend_ || now - answerMs > ANSWER_FRESH_MS) {
@@ -196,8 +197,7 @@ class Flap {
   // The button: the whole time again. False if there is nothing to put off; it
   // still counts for a flap that turns out to be open.
   bool keepOpen(uint32_t now, Sink& out) {
-    countFrom_ = now;
-    if (pressPending_) pressMs_ = now;
+    countAgain(now);
     if (state != OPEN && state != WARNING) return false;
     enter(OPEN, now);
     notBefore_ = now;
@@ -205,6 +205,26 @@ class Flap {
     nextAsk_ = now + ASK_EVERY_MS;
     out.event(K_KEPT_OPEN, 0);
     return true;
+  }
+
+  // From the website: not closed by itself for so many seconds, also if it is
+  // closed and opened again meanwhile. 0 ends it, and then the whole time counts
+  // again. The website repeats it with every answer, so only the first one calls
+  // off a "close now".
+  void pause(uint32_t now, uint32_t seconds, Sink& out) {
+    if (!seconds) {
+      if (paused_) endPause(now);
+      return;
+    }
+    pausedUntil_ = now + seconds * 1000;
+    if (paused_) return;
+    paused_ = true;
+    if (state == WARNING) keepOpen(now, out);
+    forced_ = false;
+  }
+  // Seconds until that is over, 0 if it is not on.
+  uint32_t pausedS(uint32_t now) const {
+    return paused_ && !reached(now, pausedUntil_) ? (pausedUntil_ - now + 999) / 1000 : 0;
   }
 
   // "Close now" on the board's page: the same warning and the same checks,
@@ -222,8 +242,7 @@ class Flap {
   // The settings changed: an open flap gets the whole time again, so that a new
   // setting never closes it at once.
   void recount(uint32_t now) {
-    countFrom_ = now;
-    if (pressPending_) pressMs_ = now;
+    countAgain(now);
     forced_ = false;
     if (state == WARNING) hold(now);
   }
@@ -235,7 +254,7 @@ class Flap {
   // the events "silent" and "odd".
   Trouble trouble() const { return silent_ >= SILENT_AFTER ? NO_ANSWER : (odd_ >= ODD_AFTER ? NO_SENSE : FINE); }
 
-  bool counting(const Settings& cfg) const { return cfg.autoClose || forced_; }
+  bool counting(const Settings& cfg) const { return (cfg.autoClose && !paused_) || forced_; }
   uint32_t due(const Settings& cfg) const {
     return forced_ ? notBefore_ : later(countFrom_ + cfg.delayS * 1000UL, notBefore_);
   }
@@ -253,6 +272,14 @@ class Flap {
   }
 
  private:
+  void countAgain(uint32_t now) {
+    countFrom_ = now;
+    if (pressPending_) pressMs_ = now;
+  }
+  void endPause(uint32_t now) {
+    paused_ = false;
+    countAgain(now);
+  }
   void enter(State s, uint32_t now) {
     if (state == UNKNOWN || (state == CLOSED) != (s == CLOSED)) sinceMs = now;
     state = s;
@@ -303,8 +330,8 @@ class Flap {
   static const int MAX = 12;
   uint32_t moveMs_[MAX] = {};
   int nMoves_ = 0;
-  uint32_t nextAsk_ = 0, countFrom_ = 0, notBefore_ = 0, warnUntil_ = 0, pressMs_ = 0;
-  bool pressPending_ = false, goSend_ = false, forced_ = false, acked_ = false;
+  uint32_t nextAsk_ = 0, countFrom_ = 0, notBefore_ = 0, warnUntil_ = 0, pressMs_ = 0, pausedUntil_ = 0;
+  bool pressPending_ = false, goSend_ = false, forced_ = false, acked_ = false, paused_ = false;
   uint8_t silent_ = 0, odd_ = 0, checks_ = 0, tries_ = 0;
 };
 

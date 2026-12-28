@@ -279,6 +279,71 @@ int main() {
     b.run(600000);
     CHECK(b.sends == 0);
   }
+  {  // kept open for an hour, repeated every 30 s: then the whole time again
+    Bench b;
+    b.run(5000);
+    b.press();
+    b.run(303000);
+    CHECK(b.f.state == WARNING);
+    for (uint32_t left = 3600; left; left -= 30) {
+      b.f.pause(b.t, left, b.log);
+      CHECK(b.f.state == OPEN && b.f.left(b.t, b.cfg) == -1 && b.f.pausedS(b.t) == left);
+      b.run(30000);
+    }
+    CHECK(b.sends == 0 && b.log.count(K_KEPT_OPEN) == 1 && b.f.pausedS(b.t) == 0);
+    b.run(299000);
+    CHECK(b.sends == 0 && b.f.state == OPEN);
+    b.run(10000);
+    CHECK(b.sends == 1);
+  }
+  {  // the hour runs down by itself, also over a flap that is closed and opened again
+    Bench b(0xFFFFFFFFu - 1000000);   // and across the turn of millis()
+    b.run(5000);
+    b.f.pause(b.t, 3600, b.log);
+    b.press();
+    b.run(900000);
+    b.press();
+    b.run(60000);
+    b.press();
+    b.run(2640000 + 299000);
+    CHECK(b.sends == 0 && b.f.state == OPEN && b.log.count(K_WARNING) == 0);
+    b.run(10000);
+    CHECK(b.sends == 1);
+  }
+  {  // ended early: the whole time from then on, and 0 again and again changes nothing
+    Bench b;
+    b.run(5000);
+    b.press();
+    b.f.pause(b.t, 3600, b.log);
+    b.run(1200000);
+    for (int i = 0; i < 9; i++) { b.f.pause(b.t, 0, b.log); b.run(33000); }
+    CHECK(b.sends == 0 && b.f.state == OPEN);
+    b.f.pause(b.t, 0, b.log);
+    b.run(10000);
+    CHECK(b.sends == 1);
+  }
+  {  // "close now" during the hour closes it; the hour set after "close now" calls it off
+    Bench b;
+    b.run(5000);
+    b.press();
+    b.run(20000);
+    b.f.pause(b.t, 3600, b.log);
+    CHECK(b.f.closeNow(b.t));
+    b.run(1000);
+    b.f.pause(b.t, 3599, b.log);
+    CHECK(b.f.state == WARNING);
+    b.run(20000);
+    CHECK(b.sends == 1 && b.f.state == CLOSED && b.f.pausedS(b.t) > 3000);
+    Bench c;
+    c.run(5000);
+    c.press();
+    c.run(20000);
+    CHECK(c.f.closeNow(c.t));
+    c.run(1000);
+    c.f.pause(c.t, 3600, c.log);
+    c.run(3000000);
+    CHECK(c.sends == 0 && c.f.state == OPEN);
+  }
   {  // open for 60 days with auto-close off, past the turn of millis(): ages stay old, and it still closes
     Bench b;
     b.cfg.autoClose = false;
@@ -317,7 +382,7 @@ int main() {
     b.cfg.delayS = 60;
     int total = 0;
     for (int i = 0; i < 20000; i++) {
-      switch (rnd() % 10) {
+      switch (rnd() % 11) {
         case 0: b.press(); break;
         case 1: b.real = (blum::Position)(rnd() % 4); break;   // moved by hand, or trouble
         case 2: b.f.keepOpen(b.t, b.log); break;
@@ -325,6 +390,7 @@ int main() {
         case 4: b.sendEnds = (Outcome)(rnd() % 4); b.closes = rnd() % 4; break;
         case 5: b.f.recount(b.t); break;
         case 6: b.f.postpone(b.t, rnd() % 5000); break;
+        case 7: b.f.pause(b.t, rnd() % 3 ? 0 : rnd() % 300, b.log); break;
         default: if (b.real == blum::SILENT || b.real == blum::ODD) b.real = blum::OPEN;
       }
       b.run(rnd() % 90000);

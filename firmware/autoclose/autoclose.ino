@@ -28,7 +28,7 @@
 #include "page.h"
 #include "roots.h"
 
-static const char *const VERSION = "1.1.0";
+static const char *const VERSION = "1.2.0";
 
 static const uint8_t PIN_CE = 1, PIN_CSN = 7, PIN_SCK = 10, PIN_MISO = 11, PIN_MOSI = 0;
 static const uint8_t PIN_BUZZER = 18;   // passive piezo between GPIO 18 and GND
@@ -49,6 +49,7 @@ Preferences prefs;
 Slot slots[MAX_FLAPS];
 bool buzzer = false;                      // off until one is soldered on
 uint8_t warnS = flap::WARN_DEFAULT_S;
+uint32_t quietUntilS = 0;                 // no sound until then, in seconds since the start: the website's night
 
 static const int MAX_EVENTS = 96;
 Event events[MAX_EVENTS];                 // a ring: event n is at n % MAX_EVENTS
@@ -192,12 +193,17 @@ static int findSlot(const char *id) {
   return -1;
 }
 
+// -1 if the text is not a number, or one with something behind it.
+static long wholeNumber(const String &value) {
+  char *end;
+  long n = strtol(value.c_str(), &end, 10);
+  return !value.length() || *end ? -1 : n;
+}
+
 // One setting, from the board's page or from the website. id empty: for the
 // whole board. False if there is no such setting or the value makes no sense.
 static bool applySetting(const char *id, const char *key, const String &value) {
-  char *end;
-  long n = strtol(value.c_str(), &end, 10);
-  if (!value.length() || *end) n = -1;   // not a number, or one with something behind it
+  long n = wholeNumber(value);
   bool yesNo = n == 0 || n == 1;
   if (!id[0]) {
     if (!strcmp(key, "buzzer") && yesNo) buzzer = n;
@@ -682,6 +688,12 @@ static void watchStep() {
 
 // ---------- the flaps ----------
 
+static uint32_t quietS() { return quietUntilS > uptime() ? quietUntilS - uptime() : 0; }
+
+static void beep(unsigned int hz, unsigned long ms) {
+  if (buzzer && !quietS()) tone(PIN_BUZZER, hz, ms);
+}
+
 static bool keepOpen(int only) {
   bool any = false;
   for (int i = 0; i < MAX_FLAPS; i++) {
@@ -689,7 +701,7 @@ static bool keepOpen(int only) {
     SlotSink sink(slots[i]);
     any |= slots[i].f.keepOpen(millis(), sink);
   }
-  if (any && buzzer) tone(PIN_BUZZER, 2000, 60);
+  if (any) beep(2000, 60);
   return any;
 }
 
@@ -773,10 +785,10 @@ static void showLight(uint32_t now) {
 
 static void soundWarning(uint32_t now) {
   static uint32_t next = 0;
-  if (!buzzer || !anyIn(flap::WARNING)) { next = now; return; }
+  if (!anyIn(flap::WARNING)) { next = now; return; }
   if (!flap::reached(now, next)) return;
   next = now + 1000;
-  tone(PIN_BUZZER, 2700, 120);
+  beep(2700, 120);
 }
 
 static void apStart(uint32_t forMs);
@@ -834,6 +846,7 @@ static String stateJson(uint32_t since, int maxEvents) {
   jsonNum(s, "faults", (long)moduleFaults);
   jsonNum(s, "buzzer", buzzer);
   jsonNum(s, "warn", warnS);
+  jsonNum(s, "quiet", (long)quietS());
   if (staUp) {
     jsonNum(s, "rssi", WiFi.RSSI());
     jsonNum(s, "channel", WiFi.channel());
@@ -857,6 +870,7 @@ static String stateJson(uint32_t since, int maxEvents) {
     jsonNum(s, "delay", sl.cfg.delayS);
     jsonNum(s, "for", (long)((now - sl.f.sinceMs) / 1000));
     jsonNum(s, "left", sl.f.left(now, sl.cfg));
+    jsonNum(s, "hold", (long)sl.f.pausedS(now));
     jsonNum(s, "raw", sl.f.answered ? sl.f.raw : -1);
     jsonNum(s, "asked", sl.f.answered ? (long)((now - sl.f.answerMs) / 1000) : -1);
     jsonNum(s, "ears", ears[0] == i || ears[1] == i);
@@ -930,6 +944,28 @@ static void siteTask(void *) {
   }
 }
 
+// Not settings but countdowns, in seconds, which the website repeats with every
+// answer. The board runs them down by itself, so they end without it too:
+//   set quiet 28800         no sound
+//   flap 51A7F3 hold 3540   this flap is not closed by itself
+static const long QUIET_MAX_S = 86400, HOLD_MAX_S = 14400;
+
+static bool applyCountdown(const char *id, const char *key, const String &value) {
+  long n = wholeNumber(value);
+  if (!id[0]) {
+    if (strcmp(key, "quiet") || n < 0 || n > QUIET_MAX_S) return false;
+    if ((n > 0) != (quietS() > 0)) logLine("no sound for %ld s", n);
+    quietUntilS = uptime() + (uint32_t)n;
+    return true;
+  }
+  int i = findSlot(id);
+  if (i < 0 || strcmp(key, "hold") || n < 0 || n > HOLD_MAX_S) return false;
+  if ((n > 0) != (slots[i].f.pausedS(millis()) > 0)) logLine("%s not closed by itself for %ld s", id, n);
+  SlotSink sink(slots[i]);
+  slots[i].f.pause(millis(), (uint32_t)n, sink);
+  return true;
+}
+
 // The answer is lines of text: "flaps 1", then settings, then "end".
 //   rev 12 | ack 345 | set buzzer 1 | flap 51A7F3 delay 300
 // Settings are taken only if the board has none of its own waiting to go out.
@@ -938,7 +974,7 @@ static bool siteApply(const String &reply) {
   bool mine = settingsDirty && siteSentEdit != editCount;   // changed here while the request was out
   uint32_t rev = settingsRev;
   bool haveRev = false;
-  for (int pass = 0; pass < 2; pass++) {   // rev and ack first, then the settings
+  for (int pass = 0; pass < 2; pass++) {   // rev, ack and the countdowns first, then the settings
     int at = 0;
     while (at < (int)reply.length()) {
       int nl = reply.indexOf('\n', at);
@@ -951,14 +987,14 @@ static bool siteApply(const String &reply) {
           uint32_t a = (uint32_t)line.substring(4).toInt();
           if (a <= eventSeq && a > siteAcked) siteAcked = a;
         }
-        continue;
       }
+      auto apply = pass == 0 ? applyCountdown : applySetting;
       if (line.startsWith("set ")) {
         int sp = line.indexOf(' ', 4);
-        if (sp > 0) applySetting("", line.substring(4, sp).c_str(), line.substring(sp + 1));
+        if (sp > 0) apply("", line.substring(4, sp).c_str(), line.substring(sp + 1));
       } else if (line.startsWith("flap ")) {
         int a = line.indexOf(' ', 5), b = a > 0 ? line.indexOf(' ', a + 1) : -1;
-        if (b > 0) applySetting(line.substring(5, a).c_str(), line.substring(a + 1, b).c_str(), line.substring(b + 1));
+        if (b > 0) apply(line.substring(5, a).c_str(), line.substring(a + 1, b).c_str(), line.substring(b + 1));
       }
     }
     if (pass == 0 && (!haveRev || mine)) return true;
@@ -1063,7 +1099,7 @@ static void handleSet() {
   if (!fromPage()) return;
   bool ok = applySetting(server.arg("flap").c_str(), server.arg("key").c_str(), server.arg("value"));
   if (ok) editedHere();
-  if (ok && server.arg("key") == "buzzer" && buzzer) tone(PIN_BUZZER, 2700, 120);
+  if (ok && server.arg("key") == "buzzer") beep(2700, 120);
   done(ok);
 }
 
@@ -1115,6 +1151,13 @@ static void handleNet() {
   token.trim();
   if (token.length() && !url.length()) return done(false, "The website's address is missing.");
   if (token.length() || url != siteUrl) siteToken = token;   // a key is never sent to another address than its own
+  if (url != siteUrl) {   // the countdowns of the one before go with it
+    quietUntilS = 0;
+    for (Slot &s : slots) {
+      SlotSink sink(s);
+      s.f.pause(millis(), 0, sink);
+    }
+  }
   siteUrl = url;
   prefs.putString("site", siteUrl);
   prefs.putString("token", siteToken);

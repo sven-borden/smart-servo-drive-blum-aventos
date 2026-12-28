@@ -43,6 +43,7 @@ summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weig
 <div class="card" style="padding-block:4px">
 <label style="border:0">Seconds of warning before it closes<input type="number" id="warn" min="3" max="60"></label>
 <label>Buzzer (needs the added part)<input type="checkbox" id="buzzer"></label>
+<p class="mut" id="quiet" hidden></p>
 </div>
 <h2>What happened</h2>
 <table id="ev"></table>
@@ -97,7 +98,7 @@ async function tick(){
     put(c.name,'value',f.name);put(c.auto,'checked',!!f.auto);put(c.delay,'value',String(f.delay/60));
     const lost=f.trouble&&f.state!=='blocked';
     c.state.textContent=!lost?STATE[f.state]:f.trouble===2?'Neither open nor closed':f.state==='unknown'?'No answer':'Last seen: '+STATE[f.state].toLowerCase();
-    c.sub.textContent=lost?(f.trouble===1?'The drive does not answer, so the board cannot close this flap. Check that the drive has power and that the board is close enough.':'So the board does not close it. Move it with its switch.'):f.state==='open'?(f.left>=0?'Closes in '+clock(f.left)+'. ':'Stays open. ')+'Open for '+ago(f.for)+'.':
+    c.sub.textContent=lost?(f.trouble===1?'The drive does not answer, so the board cannot close this flap. Check that the drive has power and that the board is close enough.':'So the board does not close it. Move it with its switch.'):f.state==='open'?(f.left>=0?'Closes in '+clock(f.left)+'. ':f.hold?'Kept open for another '+ago(f.hold)+', set on the website. ':'Stays open. ')+'Open for '+ago(f.for)+'.':
       f.state==='closed'?'For '+ago(f.for)+'.':f.state==='blocked'?'Something kept it from closing. Close it with the switch.':f.state==='warning'?'Press the button on the board to keep it open.':'';
     c.close.hidden=!['open','blocked'].includes(f.state);c.keep.hidden=!['open','warning'].includes(f.state);
     c.radio.textContent=`Drive ${f.id}. Last answer ${f.asked<0?'never':ago(f.asked)+' ago'}`+(f.raw>=0?`, position byte ${f.raw.toString(16).padStart(2,'0').toUpperCase()}`:'')+'. '+(f.ears?`Presses heard ${f.heard}, missed ${f.missed}.`:'Its switch is not listened to: the board finds it open by asking once a minute.');
@@ -105,6 +106,7 @@ async function tick(){
     c.watch.hidden=s.watching||s.learn>0&&s.learn<4}
   for(const id in cards)if(!s.flaps.some(f=>f.id===id)){cards[id].box.remove();delete cards[id]}
   put($('warn'),'value',String(s.warn));put($('buzzer'),'checked',!!s.buzzer);
+  $('quiet').hidden=!s.quiet;$('quiet').textContent='No sound for another '+ago(s.quiet)+', set on the website.';
   $('learn').hidden=!s.learn;$('ltext').textContent=s.learnText;$('lstop').textContent=s.learn>3?'Close':'Stop';$('add').hidden=s.learn>0&&s.learn<4;
   const names=Object.fromEntries(s.flaps.map(f=>[f.id,f.name]));
   $('ev').replaceChildren(...s.events.slice().reverse().map(e=>el('tr',{},el('td',{textContent:(names[e.flap]??(e.flap||'Board'))}),el('td',{textContent:KIND[e.kind]+(e.kind==='odd'?' ('+e.value.toString(16).padStart(2,'0').toUpperCase()+')':e.kind==='module'?(e.value?' answers':' stopped answering'):'')}),el('td',{textContent:ago(e.ago)}))));
