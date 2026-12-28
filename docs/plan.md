@@ -7,6 +7,7 @@ Status: this is the plan as drafted on 2026-11-05, kept for its reasons and sour
 - G1 was passed by a simpler route (2026-12-27 and 28): the board replays the switch's own recorded press. Pairing with the Port-Net library is not used.
 - The drive answers a question with its position, so the reed sensor and its magnet are not needed. The interlock stays: nothing is sent without a fresh "open".
 - Decisions as built: D1 radio only, with the position by radio; D2 any opening, seen by the press or by the question every minute; D3 closing by hand cancels, opening again restarts; D4 the MuseLab nanoESP32-C6 on hand; D5 USB-C adapter; D6 works alone, home Wi-Fi and an own website instead of MQTT or Home Assistant; D7 warning by light, no buzzer (2026-12-28), cancel button; an acknowledged press that did not close the flap is not repeated; D8 5 minutes, adjustable; D10 no spare switch.
+- A push on the front does send the switch's message, because the front presses the switch (measured on 2026-12-27). Where the plan says that it sends nothing, that is out of date.
 - D9, the licence, is still open. The firmware links RF24 (GPL-2.0) and uses no Port-Net code.
 - An own circuit board, made by JLCPCB, comes before the enclosure, which is on hold until the board's shape is known (2026-12-28).
 
