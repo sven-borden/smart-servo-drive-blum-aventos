@@ -140,8 +140,8 @@ export async function setFlap(
 /** For an hour the board does not close this flap by itself; or that hour ends now. */
 export async function setHold(boardId: number, id: string, hold: boolean): Promise<void> {
   await db().query(
-    `update flaps f set hold_until = case when $3 then now() + make_interval(mins => $4) end
-     from boards b where b.id = f.board_id and f.board_id = $1 and f.id = $2 and f.removed_at is null`,
+    `update flaps set hold_until = case when $3 then now() + make_interval(mins => $4) end
+     where board_id = $1 and id = $2 and removed_at is null`,
     [boardId, id, hold, HOLD_MINUTES],
   );
 }
