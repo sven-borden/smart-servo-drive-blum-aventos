@@ -42,8 +42,6 @@ summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weig
 <h2>Warning</h2>
 <div class="card" style="padding-block:4px">
 <label style="border:0">Seconds of warning before it closes<input type="number" id="warn" min="3" max="60"></label>
-<label>Buzzer (needs the added part)<input type="checkbox" id="buzzer"></label>
-<p class="mut" id="quiet" hidden></p>
 </div>
 <h2>What happened</h2>
 <table id="ev"></table>
@@ -51,7 +49,8 @@ summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weig
 <h2>Connections</h2>
 <details><summary>Home Wi-Fi</summary>
 <p class="mut" id="wifi"></p>
-<form id="fnet"><label class="col">Network name<input name="ssid" maxlength="32" autocapitalize="off" autocorrect="off"></label>
+<table id="homes"></table>
+<form id="fnet"><label class="col">Name of a network to add<input name="ssid" maxlength="32" autocapitalize="off" autocorrect="off"></label>
 <label class="col">Password<input name="pass" type="password" maxlength="63" autocomplete="off"></label>
 <div class="row"><button class="p">Join</button></div></form></details>
 <details><summary>Website</summary>
@@ -105,16 +104,16 @@ async function tick(){
     c.heard.textContent=s.watch===f.id?(s.watching?'Watching now. ':'')+'Position bytes when watched: '+(s.answers||'none yet')+'.':'';
     c.watch.hidden=s.watching||s.learn>0&&s.learn<4}
   for(const id in cards)if(!s.flaps.some(f=>f.id===id)){cards[id].box.remove();delete cards[id]}
-  put($('warn'),'value',String(s.warn));put($('buzzer'),'checked',!!s.buzzer);
-  $('quiet').hidden=!s.quiet;$('quiet').textContent='No sound for another '+ago(s.quiet)+', set on the website.';
+  put($('warn'),'value',String(s.warn));
   $('learn').hidden=!s.learn;$('ltext').textContent=s.learnText;$('lstop').textContent=s.learn>3?'Close':'Stop';$('add').hidden=s.learn>0&&s.learn<4;
   const names=Object.fromEntries(s.flaps.map(f=>[f.id,f.name]));
   $('ev').replaceChildren(...s.events.slice().reverse().map(e=>el('tr',{},el('td',{textContent:(names[e.flap]??(e.flap||'Board'))}),el('td',{textContent:KIND[e.kind]+(e.kind==='odd'?' ('+e.value.toString(16).padStart(2,'0').toUpperCase()+')':e.kind==='module'?(e.value?' answers':' stopped answering'):'')}),el('td',{textContent:ago(e.ago)}))));
   $('wifi').textContent=s.ip?`On ${s.ssid}, address ${s.ip}, Wi-Fi channel ${s.channel}.`+(s.clash?' That channel overlaps Blum’s radio: choose 6 or 13 on your router.':' That channel is clear of Blum’s radio.'):s.ssid?`Trying to join ${s.ssid}.`:'Not set up. The board works without it.';
+  $('homes').replaceChildren(...s.homes.map(h=>el('tr',{},el('td',{textContent:h.ssid}),el('td',{textContent:h.result||'not tried yet'}),el('td',{},el('button',{textContent:'Remove',onclick:()=>post('/net',{forget:h.ssid})})))));
   $('site').textContent=!s.site?'Not set up. The board works without it.':s.siteAgo>=0?`${s.site}, last exchange ${ago(s.siteAgo)} ago.`:`${s.site}, no exchange yet`+(s.siteCode?` (answer ${s.siteCode}).`:'.')
 }
 $('add').onclick=()=>post('/act',{do:'learn'});$('lstop').onclick=()=>post('/act',{do:'stop'});
-$('warn').onchange=()=>set('','warn',$('warn').value);$('buzzer').onchange=()=>set('','buzzer',$('buzzer').checked?1:0);
+$('warn').onchange=()=>set('','warn',$('warn').value);
 for(const id of ['fnet','fsite'])$(id).onsubmit=async e=>{e.preventDefault();if(await post('/net',new FormData(e.target)))say(id==='fnet'?'Joining. The page moves to http://flaps.local on your home network.':'Saved.')};
 tick();setInterval(tick,2000);
 </script></body></html>)HTML";

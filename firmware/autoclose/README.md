@@ -12,9 +12,8 @@ optional: they add settings from anywhere and a history.
 1. The switch is pressed. The board hears it, waits 8 s for the flap to finish
    moving, and asks the drive. It also asks once a minute, so a press it did not
    hear costs at most a minute.
-2. Open for 5 minutes: the light blinks amber for 5 s, and the buzzer sounds if
-   it is switched on. The website can keep a flap open for an hour, and the buzzer
-   silent at night.
+2. Open for 5 minutes: the light blinks amber for 5 s. The website can keep a
+   flap open for an hour.
 3. The board asks once more. Only if the answer is "open" does it send the press.
 4. After 12 s it asks what came of it.
 
@@ -54,26 +53,24 @@ The drive's own collision detection stays in charge of the movement.
 
 ## Added parts
 
-Both are optional and go on the left header, next to each other.
+Both are optional.
 
-| Part | From | To |
-| --- | --- | --- |
-| Passive piezo buzzer, 3 V | GPIO 18 | GND |
-| Push button, normally open | GPIO 19 | GND |
-
-No resistor is needed: the button uses the chip's own pull-up, and a passive
-piezo draws a few milliamperes. An active buzzer (one that beeps on plain
-voltage) or a magnetic one is not the right part. The buzzer is off until it is
-switched on in the settings.
+- A push button, normally open, between GPIO 19 and GND on the left header. It
+  does what BOOT does. No resistor is needed: it uses the chip's own pull-up.
+- 100 nF and 100 µF across the radio module's VCC and GND, as drawn in
+  [`docs/stage1-wiring.html`](../../docs/stage1-wiring.html). They smooth the
+  supply while the module sends.
 
 ## The board's page
 
 - Without a home network: join the Wi-Fi `blum-autoclose`, password `blumradio`,
   and open `http://192.168.4.1`.
-- On the home network: `http://flaps.local`.
+- On a home network: `http://flaps.local`.
 
 It shows each flap, changes the settings, adds a flap, and joins the home Wi-Fi
-and the website. Anyone on the same network can open it; it has no password of
+and the website. The board keeps up to four home networks: it stays on the one it
+found, and when that one is lost it tries it again first, then the others by
+turns, every half minute. Anyone on the same network can open it; it has no password of
 its own. It answers only to its address and to the names a home network gives it
 (`flaps`, `flaps.local`, `flaps.home` and the like), so that another website
 cannot reach it through a browser.
@@ -85,6 +82,22 @@ flap meanwhile, by its switch and by hand, and stop it halfway.
 Set the router's 2.4 GHz channel to 6 or 13 if you can. Blum's radio uses 2404
 and 2452 MHz, which Wi-Fi channels 1 and 7 to 11 overlap. The page says which
 channel the router is on.
+
+## Over USB
+
+The same can be entered on the USB port, 115200 baud, one line at a time, with a
+tab between the two parts:
+
+```
+net NAME<tab>PASSWORD
+forget NAME
+web ADDRESS<tab>KEY
+```
+
+The board answers `ok` or what is wrong. What was entered is neither repeated nor
+logged: the log calls the networks by their number, with the channel and the
+signal of the one that was joined. An `s` at the start of a line gives the state
+as JSON.
 
 ## Adding a flap
 
@@ -112,7 +125,7 @@ switch is listened to while its warning runs and while it closes.
 | `esb.h` | the frame decoder, a copy of `../nrf24_check/esb.h` |
 
 `test/run.sh` runs the rules and then the whole sketch against simulated flaps on
-a computer: 41 situations, among them a lost acknowledgement, an obstacle, a
+a computer: 44 situations, among them a lost acknowledgement, an obstacle, a
 drive out of reach, a tap at the last moment, a power cut and a website that is
 down.
 
@@ -139,12 +152,10 @@ The answer is plain text, one item per line:
 flaps 1
 rev 12
 ack 345
-set buzzer 1
 set warn 5
 flap 51A7F3 auto 1
 flap 51A7F3 delay 300
 flap 51A7F3 name Glasses
-set quiet 28800
 flap 51A7F3 hold 3540
 end
 ```
@@ -154,16 +165,16 @@ number is not the one it has, unless something was changed on the board since
 (`dirty` 1): then the website takes the board's. `boot` and `edit` say which
 change that was, so a message repeated because its answer got lost does not undo
 what was changed on the website meanwhile. `ack` is the last event stored.
-There is no line that moves a flap: the website cannot do that.
+There is no line that moves a flap: the website cannot do that. Lines the board
+does not know are passed over.
 
-`quiet` and `hold` are no settings but countdowns, in seconds, and are taken from
-every answer whatever `rev` says. `quiet` (0 to 86400): the buzzer makes no sound,
-the light warns as usual. `hold` (0 to 14400): the flap is not closed by itself,
+`hold` is no setting but a countdown, in seconds (0 to 14400), and is taken from
+every answer whatever `rev` says. While it runs the flap is not closed by itself,
 also if it is closed and opened again meanwhile; "Close now" on the board's page
-still works. When it ends, the whole time counts again. 0 ends either at once, a
-missing line changes nothing. The board counts them down by itself, so they end
-without the website too; they are not kept through a restart, and the website's
-next answer brings them back. The board tells what is left under the same names.
+still works. When it ends, the whole time counts again. 0 ends it at once, a
+missing line changes nothing. The board counts it down by itself, so it ends
+without the website too; it is not kept through a restart, and the website's next
+answer brings it back. The board tells what is left under the same name.
 
 ## Not known yet
 

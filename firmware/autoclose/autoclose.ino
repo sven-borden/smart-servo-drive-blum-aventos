@@ -7,7 +7,7 @@
 // anywhere and a history.
 //
 // Board: MuseLab nanoESP32-C6, nRF24L01 wired as in docs/stage1-wiring.html.
-// Optional: a passive piezo buzzer and a button (see README.md).
+// Optional: a button (see README.md).
 #include <SPI.h>
 #include <RF24.h>
 #include <WiFi.h>
@@ -28,10 +28,9 @@
 #include "page.h"
 #include "roots.h"
 
-static const char *const VERSION = "1.2.0";
+static const char *const VERSION = "1.3.0";
 
 static const uint8_t PIN_CE = 1, PIN_CSN = 7, PIN_SCK = 10, PIN_MISO = 11, PIN_MOSI = 0;
-static const uint8_t PIN_BUZZER = 18;   // passive piezo between GPIO 18 and GND
 static const uint8_t PIN_BUTTON = 19;   // push button between GPIO 19 and GND; BOOT does the same
 static const uint32_t SPI_HZ = 4000000;
 static const uint8_t LISTEN_CH = 4;     // the switch tries this channel first: 9 of 9 presses heard here
@@ -47,9 +46,7 @@ uint32_t moduleFaults = 0;
 
 Preferences prefs;
 Slot slots[MAX_FLAPS];
-bool buzzer = false;                      // off until one is soldered on
 uint8_t warnS = flap::WARN_DEFAULT_S;
-uint32_t quietUntilS = 0;                 // no sound until then, in seconds since the start: the website's night
 
 static const int MAX_EVENTS = 96;
 Event events[MAX_EVENTS];                 // a ring: event n is at n % MAX_EVENTS
@@ -59,7 +56,16 @@ uint32_t bootId = 0;
 WebServer server(80);
 bool apOn = false, staOn = false, staUp = false;
 uint32_t apUntilMs = 0;                   // the setup network started with the button; 0: no limit
-String wifiSsid, wifiPass, siteUrl, siteToken;
+String siteUrl, siteToken;
+
+struct Home {
+  String ssid, pass;
+  const char *result = "";                // of the last try
+};
+static const int MAX_HOMES = 4;
+Home homes[MAX_HOMES];                    // the home networks, without gaps, in the order they are tried
+int homeNow = 0;                          // the one in use, or being tried
+bool homesChanged = false;                // wifiTick() joins anew
 
 bool tapped = false;                      // the button went down since readButton() looked last
 bool buttonDown = false;
@@ -145,20 +151,36 @@ static void saveSlot(int i) {
 }
 
 static void saveGlobals() {
-  prefs.putBool("buzzer", buzzer);
   prefs.putUChar("warn", warnS);
   prefs.putUInt("rev", settingsRev);
   prefs.putBool("dirty", settingsDirty);
 }
 
+static void homeKeys(int i, char ssid[8], char pass[8]) {   // the first has the names from when there was only one
+  snprintf(ssid, 8, i ? "ssid%d" : "ssid", i);
+  snprintf(pass, 8, i ? "pass%d" : "pass", i);
+}
+
+static void saveHomes() {
+  for (int i = 0; i < MAX_HOMES; i++) {
+    char ssid[8], pass[8];
+    homeKeys(i, ssid, pass);
+    prefs.putString(ssid, homes[i].ssid);
+    prefs.putString(pass, homes[i].pass);
+  }
+}
+
 static void loadSettings() {
   prefs.begin("autoclose", false);
-  buzzer = prefs.getBool("buzzer", false);
   warnS = prefs.getUChar("warn", flap::WARN_DEFAULT_S);
   settingsRev = prefs.getUInt("rev", 0);
   settingsDirty = prefs.getBool("dirty", false);
-  wifiSsid = prefs.getString("ssid", "");
-  wifiPass = prefs.getString("pass", "");
+  for (int i = 0; i < MAX_HOMES; i++) {
+    char ssid[8], pass[8];
+    homeKeys(i, ssid, pass);
+    homes[i].ssid = prefs.getString(ssid, "");
+    homes[i].pass = prefs.getString(pass, "");
+  }
   siteUrl = prefs.getString("site", "");
   siteToken = prefs.getString("token", "");
   for (int i = 0; i < MAX_FLAPS; i++) {
@@ -183,6 +205,18 @@ static void loadSettings() {
   }
 }
 
+static int homeCount() {
+  int n = 0;
+  while (n < MAX_HOMES && homes[n].ssid.length()) n++;
+  return n;
+}
+
+static int findHome(const String &ssid) {
+  for (int i = 0; i < homeCount(); i++)
+    if (homes[i].ssid == ssid.c_str()) return i;
+  return -1;
+}
+
 static int findSlot(const char *id) {
   for (int i = 0; i < MAX_FLAPS; i++) {
     if (!slots[i].used) continue;
@@ -204,17 +238,15 @@ static long wholeNumber(const String &value) {
 // whole board. False if there is no such setting or the value makes no sense.
 static bool applySetting(const char *id, const char *key, const String &value) {
   long n = wholeNumber(value);
-  bool yesNo = n == 0 || n == 1;
   if (!id[0]) {
-    if (!strcmp(key, "buzzer") && yesNo) buzzer = n;
-    else if (!strcmp(key, "warn") && n >= flap::WARN_MIN_S && n <= flap::WARN_MAX_S) warnS = (uint8_t)n;
-    else return false;
+    if (strcmp(key, "warn") || n < flap::WARN_MIN_S || n > flap::WARN_MAX_S) return false;
+    warnS = (uint8_t)n;
     return true;
   }
   int i = findSlot(id);
   if (i < 0) return false;
   Slot &s = slots[i];
-  if (!strcmp(key, "auto") && yesNo) {
+  if (!strcmp(key, "auto") && (n == 0 || n == 1)) {
     if (s.cfg.autoClose == n) return true;
     s.cfg.autoClose = n;
     s.f.recount(millis());
@@ -688,12 +720,6 @@ static void watchStep() {
 
 // ---------- the flaps ----------
 
-static uint32_t quietS() { return quietUntilS > uptime() ? quietUntilS - uptime() : 0; }
-
-static void beep(unsigned int hz, unsigned long ms) {
-  if (buzzer && !quietS()) tone(PIN_BUZZER, hz, ms);
-}
-
 static bool keepOpen(int only) {
   bool any = false;
   for (int i = 0; i < MAX_FLAPS; i++) {
@@ -701,7 +727,6 @@ static bool keepOpen(int only) {
     SlotSink sink(slots[i]);
     any |= slots[i].f.keepOpen(millis(), sink);
   }
-  if (any) beep(2000, 60);
   return any;
 }
 
@@ -752,7 +777,7 @@ static bool anyTrouble() {
   return false;
 }
 
-// ---------- light, buzzer, long press ----------
+// ---------- light, long press ----------
 
 // amber, fast    the flap closes in a moment: press the button to keep it open
 // amber, steady  a flap did not close, or a drive does not answer: look yourself
@@ -781,14 +806,6 @@ static void showLight(uint32_t now) {
   else if (anyIn(flap::BLOCKED) || anyTrouble()) setLed(40, 16, 0);
   else if (anyIn(flap::OPEN) || anyIn(flap::SENT)) setLed(0, 0, blip ? 40 : 0);
   else setLed(0, blip && !anyIn(flap::UNKNOWN) ? 20 : 0, 0);
-}
-
-static void soundWarning(uint32_t now) {
-  static uint32_t next = 0;
-  if (!anyIn(flap::WARNING)) { next = now; return; }
-  if (!flap::reached(now, next)) return;
-  next = now + 1000;
-  beep(2700, 120);
 }
 
 static void apStart(uint32_t forMs);
@@ -844,9 +861,7 @@ static String stateJson(uint32_t since, int maxEvents) {
   jsonNum(s, "edit", (long)editCount);   // with "dirty": which change, so that a repeated message is known as one
   jsonNum(s, "module", moduleOk);
   jsonNum(s, "faults", (long)moduleFaults);
-  jsonNum(s, "buzzer", buzzer);
   jsonNum(s, "warn", warnS);
-  jsonNum(s, "quiet", (long)quietS());
   if (staUp) {
     jsonNum(s, "rssi", WiFi.RSSI());
     jsonNum(s, "channel", WiFi.channel());
@@ -944,20 +959,13 @@ static void siteTask(void *) {
   }
 }
 
-// Not settings but countdowns, in seconds, which the website repeats with every
-// answer. The board runs them down by itself, so they end without it too:
-//   set quiet 28800         no sound
+// Not a setting but a countdown, in seconds, which the website repeats with every
+// answer. The board runs it down by itself, so it ends without it too:
 //   flap 51A7F3 hold 3540   this flap is not closed by itself
-static const long QUIET_MAX_S = 86400, HOLD_MAX_S = 14400;
+static const long HOLD_MAX_S = 14400;
 
 static bool applyCountdown(const char *id, const char *key, const String &value) {
   long n = wholeNumber(value);
-  if (!id[0]) {
-    if (strcmp(key, "quiet") || n < 0 || n > QUIET_MAX_S) return false;
-    if ((n > 0) != (quietS() > 0)) logLine("no sound for %ld s", n);
-    quietUntilS = uptime() + (uint32_t)n;
-    return true;
-  }
   int i = findSlot(id);
   if (i < 0 || strcmp(key, "hold") || n < 0 || n > HOLD_MAX_S) return false;
   if ((n > 0) != (slots[i].f.pausedS(millis()) > 0)) logLine("%s not closed by itself for %ld s", id, n);
@@ -967,7 +975,7 @@ static bool applyCountdown(const char *id, const char *key, const String &value)
 }
 
 // The answer is lines of text: "flaps 1", then settings, then "end".
-//   rev 12 | ack 345 | set buzzer 1 | flap 51A7F3 delay 300
+//   rev 12 | ack 345 | set warn 5 | flap 51A7F3 delay 300
 // Settings are taken only if the board has none of its own waiting to go out.
 static bool siteApply(const String &reply) {
   if (!reply.startsWith("flaps 1\n") || !reply.endsWith("\nend\n")) return false;
@@ -1013,6 +1021,7 @@ static void siteTick(uint32_t now) {
       siteCode = 0;
       siteNextMs = now;
     } else if (siteCode == 200 && siteApply(siteReply)) {
+      if (!siteEver) logLine("website: it answers");
       siteEver = true;
       siteOkS = uptime();
       siteFails = 0;
@@ -1072,7 +1081,16 @@ static void handleState() {
   s += ",\"learnText\":";
   jsonText(s, learnText);
   s += ",\"ssid\":";
-  jsonText(s, wifiSsid.c_str());
+  jsonText(s, homes[homeNow].ssid.c_str());
+  s += ",\"homes\":[";
+  for (int i = 0; i < homeCount(); i++) {
+    s += i ? ",{\"ssid\":" : "{\"ssid\":";
+    jsonText(s, homes[i].ssid.c_str());
+    s += ",\"result\":";
+    jsonText(s, homes[i].result);
+    s += '}';
+  }
+  s += ']';
   s += ",\"ip\":";
   jsonText(s, staUp ? WiFi.localIP().toString().c_str() : "");
   s += ",\"ap\":";
@@ -1099,7 +1117,6 @@ static void handleSet() {
   if (!fromPage()) return;
   bool ok = applySetting(server.arg("flap").c_str(), server.arg("key").c_str(), server.arg("value"));
   if (ok) editedHere();
-  if (ok && server.arg("key") == "buzzer") beep(2700, 120);
   done(ok);
 }
 
@@ -1130,34 +1147,49 @@ static void handleAct() {
   done(false, "What?");
 }
 
-static void wifiJoin();
-static void handleNet() {
-  if (!fromPage()) return;
-  if (server.hasArg("ssid")) {
-    if (server.arg("pass").length() && !server.arg("ssid").length()) return done(false, "The network's name is missing.");
-    wifiSsid = server.arg("ssid");
-    if (server.arg("pass").length() || !wifiSsid.length()) wifiPass = server.arg("pass");
-    prefs.putString("ssid", wifiSsid);
-    prefs.putString("pass", wifiPass);
-    done(true);
-    wifiJoin();
-    return;
-  }
-  String url = server.arg("site");
+// The networks and the website, from the page or over USB. Each says what is
+// wrong, or returns null. Names, passwords and keys go into neither the log nor
+// the answer to 's'.
+
+// A new network, or a new password for a known one. It is tried at once.
+static const char *homeAdd(const String &ssid, const String &pass) {
+  if (!ssid.length()) return "The network's name is missing.";
+  if (ssid.length() > 32) return "That name is too long.";
+  if (pass.length() && (pass.length() < 8 || pass.length() > 63)) return "A Wi-Fi password has 8 to 63 characters.";
+  int n = homeCount(), i = findHome(ssid);
+  if (i < 0 && n == MAX_HOMES) return "There is no room for another network: remove one first.";
+  if (i < 0) homes[i = n].pass = pass;
+  else if (pass.length()) homes[i].pass = pass;   // left empty: as before
+  homes[i].ssid = ssid;
+  homes[i].result = "";
+  homeNow = i;
+  homesChanged = true;
+  saveHomes();
+  return nullptr;
+}
+
+static const char *homeForget(const String &ssid) {
+  int i = findHome(ssid);
+  if (i < 0) return "The board does not know that network.";
+  for (int k = i; k < MAX_HOMES; k++) homes[k] = k + 1 < MAX_HOMES ? homes[k + 1] : Home();
+  if (i == homeNow) { homeNow = 0; homesChanged = true; }
+  else if (i < homeNow) homeNow--;
+  saveHomes();
+  return nullptr;
+}
+
+static const char *siteSet(String url, String token) {
   url.trim();
   while (url.endsWith("/")) url = url.substring(0, url.length() - 1);
-  if (url.length() && !url.startsWith("https://") && !url.startsWith("http://")) return done(false, "Start with https://");
-  String token = server.arg("token");
+  if (url.length() && !url.startsWith("https://") && !url.startsWith("http://")) return "Start with https://";
   token.trim();
-  if (token.length() && !url.length()) return done(false, "The website's address is missing.");
+  if (token.length() && !url.length()) return "The website's address is missing.";
   if (token.length() || url != siteUrl) siteToken = token;   // a key is never sent to another address than its own
-  if (url != siteUrl) {   // the countdowns of the one before go with it
-    quietUntilS = 0;
+  if (url != siteUrl)   // the countdowns of the one before go with it
     for (Slot &s : slots) {
       SlotSink sink(s);
       s.f.pause(millis(), 0, sink);
     }
-  }
   siteUrl = url;
   prefs.putString("site", siteUrl);
   prefs.putString("token", siteToken);
@@ -1167,7 +1199,16 @@ static void handleNet() {
   siteAcked = 0;
   settingsRev = 0;   // the settings of a new website come from here
   editedHere();
-  done(true);
+  return nullptr;
+}
+
+static void handleNet() {
+  if (!fromPage()) return;
+  const char *why;
+  if (server.hasArg("ssid")) why = homeAdd(server.arg("ssid"), server.arg("pass"));
+  else if (server.hasArg("forget")) why = homeForget(server.arg("forget"));
+  else why = siteSet(server.arg("site"), server.arg("token"));
+  done(!why, why);
 }
 
 // In pieces, and for 10 s at most: a phone that walks out of reach must not
@@ -1201,8 +1242,8 @@ static void setupRoutes() {
 }
 
 // ---------- Wi-Fi ----------
-// The board's own network until it knows the home network, when that has been
-// out of reach for 3 minutes, and for 10 minutes after a long button press.
+// The board's own network until it knows a home network, when none has been in
+// reach for 3 minutes, and for 10 minutes after a long button press.
 
 static void apStart(uint32_t forMs) {
   apUntilMs = forMs ? millis() + forMs : 0;
@@ -1226,17 +1267,27 @@ static void apStop() {
 
 // WiFi's own reconnecting gives up after some errors, and searches without a
 // pause after others, which leaves the board's own network unusable. So it is
-// off, and wifiTick() tries again.
+// off, and wifiTick() tries again: the one that was lost first, then all by turns.
 uint32_t wifiTriedMs = 0;
+bool homeJoined = false;   // since the last try
 static void wifiTry() {
   wifiTriedMs = millis();
-  WiFi.begin(wifiSsid.c_str(), wifiPass.c_str());
+  homeJoined = false;
+  WiFi.begin(homes[homeNow].ssid.c_str(), homes[homeNow].pass.c_str());
+}
+
+static void wifiFailed() {
+  int st = WiFi.status();
+  const char *result = st == WL_NO_SSID_AVAIL ? "not found" : (st == WL_CONNECT_FAILED ? "the password was not accepted" : "no connection: a wrong password or a weak signal");
+  Home &h = homes[homeNow];
+  if (h.result != result) logLine("home network %d of %d: %s", homeNow + 1, homeCount(), result);   // once, not every 30 s
+  h.result = result;
 }
 
 static void wifiJoin() {
   if (staOn) WiFi.disconnect();
-  staUp = false;
-  staOn = wifiSsid.length() > 0;
+  staUp = homesChanged = false;
+  staOn = homeCount() > 0;
   if (!staOn) return apStart(0);
   WiFi.setHostname(HOSTNAME);   // counts only if set before the mode
   WiFi.mode(apOn ? WIFI_AP_STA : WIFI_STA);
@@ -1251,11 +1302,14 @@ static void wifiTick(uint32_t now) {
   static uint32_t last = 0, downMs = 0;
   if (now - last < 1000) return;
   last = now;
+  if (homesChanged) return wifiJoin();
   bool up = staOn && WiFi.status() == WL_CONNECTED;
   if (up && !staUp) {
     int ch = WiFi.channel();
-    logLine("on the home network, http://%s.local or http://%s, Wi-Fi channel %d%s", HOSTNAME,
-            WiFi.localIP().toString().c_str(), ch, blum::wifiClash(ch) ? ", which overlaps Blum's radio: 6 or 13 are clear" : "");
+    homeJoined = true;
+    homes[homeNow].result = "connected";
+    logLine("on home network %d of %d, http://%s.local or http://%s, %d dBm, Wi-Fi channel %d%s", homeNow + 1, homeCount(), HOSTNAME,
+            WiFi.localIP().toString().c_str(), (int)WiFi.RSSI(), ch, blum::wifiClash(ch) ? ", which overlaps Blum's radio: 6 or 13 are clear" : "");
     MDNS.end();
     MDNS.begin(HOSTNAME);
     MDNS.addService("http", "tcp", 80);
@@ -1264,10 +1318,56 @@ static void wifiTick(uint32_t now) {
   }
   if (!up && staUp) logLine("home network lost");
   if (up || !staOn) downMs = wifiTriedMs = now;
-  else if (millis() - wifiTriedMs >= (apOn ? 60000UL : 30000UL)) wifiTry();
+  else if (millis() - wifiTriedMs >= (apOn ? 60000UL : 30000UL)) {
+    if (!homeJoined) {
+      wifiFailed();
+      homeNow = (homeNow + 1) % homeCount();
+    }
+    wifiTry();
+  }
   staUp = up;
   if (staOn && !up && now - downMs > 180000 && !apOn) apStart(0);
   if (apOn && staOn && apUntilMs && flap::reached(now, apUntilMs)) apStop();
+}
+
+// ---------- over USB ----------
+// 's' at the start of a line: the state, as JSON. Whole lines, with a tab
+// between the two parts, answered with "ok" or with what is wrong:
+//   net NAME<tab>PASSWORD    add a home network, or change its password
+//   forget NAME              remove it
+//   web ADDRESS<tab>KEY      the website
+
+static const size_t LINE_MAX_LEN = 300;
+
+static void serialLine(const String &line) {
+  int sp = line.indexOf(' '), tab = line.indexOf('\t');
+  String word = line.substring(0, sp < 0 ? line.length() : sp);
+  String first = sp < 0 ? String("") : line.substring(sp + 1, tab < 0 ? line.length() : tab);
+  String second = tab < 0 ? String("") : line.substring(tab + 1);
+  const char *why = "What?";
+  if (line.length() >= LINE_MAX_LEN) why = "That line is too long.";
+  else if (word == "net") why = homeAdd(first, second);
+  else if (word == "forget") why = homeForget(first);
+  else if (word == "web") why = siteSet(first, second);
+  Serial.println(why ? why : "ok");
+}
+
+static void readSerial() {
+  static String line;
+  static uint32_t lastMs = 0;
+  while (Serial.available()) {
+    char c = (char)Serial.read();
+    if (millis() - lastMs > 10000) line = "";   // the rest of something else
+    lastMs = millis();
+    if (c == '\n' || c == '\r') {
+      if (line.length()) serialLine(line);
+      line = "";
+    } else if (c == 's' && !line.length()) {
+      Serial.println(stateJson(0, 20) + "}");
+    } else if (line.length() < LINE_MAX_LEN) {
+      line += c;
+    }
+  }
 }
 
 // ---------- main ----------
@@ -1330,9 +1430,7 @@ void loop() {
   moduleCheck(now);
   readButton();
   showLight(now);
-  soundWarning(now);
   wifiTick(now);
   siteTick(now);
-  while (Serial.available())
-    if (Serial.read() == 's') Serial.println(stateJson(0, 20) + "}");
+  readSerial();
 }
