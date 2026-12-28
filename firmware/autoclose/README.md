@@ -107,7 +107,7 @@ switch is listened to while its warning runs and while it closes.
 | `blum.h` | the addresses, frames and answers, as measured |
 | `autoclose.ino` | radio, settings, light and buttons, Wi-Fi, website |
 | `page.h` | the board's page |
-| `roots.h` | the two root certificates of Let's Encrypt |
+| `roots.h` | the root certificates of Let's Encrypt and ZeroSSL, one of which must have signed the website's |
 | `esb.h` | the frame decoder, a copy of `../nrf24_check/esb.h` |
 
 `test/run.sh` runs the rules and then the whole sketch against simulated flaps on

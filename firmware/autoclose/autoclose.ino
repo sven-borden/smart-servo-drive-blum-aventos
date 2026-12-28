@@ -905,7 +905,7 @@ static void siteRequest() {
   NetworkClientSecure secure;   // before http, which uses them until it goes
   NetworkClient plain;
   HTTPClient http;
-  secure.setCACert(LETS_ENCRYPT_ROOTS);
+  secure.setCACert(SITE_ROOTS);
   secure.setHandshakeTimeout(15);
   http.setConnectTimeout(8000);
   http.setTimeout(8000);
