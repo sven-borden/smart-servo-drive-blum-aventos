@@ -20,6 +20,7 @@
 #include <esp_random.h>
 #include <esp_system.h>
 #include <esp_task_wdt.h>
+#include <esp_timer.h>
 #include <esp_wifi.h>
 #include <atomic>
 #include <stdarg.h>
@@ -27,7 +28,7 @@
 #include "page.h"
 #include "roots.h"
 
-static const char *const VERSION = "1.0.0";
+static const char *const VERSION = "1.1.0";
 
 static const uint8_t PIN_CE = 1, PIN_CSN = 7, PIN_SCK = 10, PIN_MISO = 11, PIN_MOSI = 0;
 static const uint8_t PIN_BUZZER = 18;   // passive piezo between GPIO 18 and GND
@@ -59,7 +60,12 @@ bool apOn = false, staOn = false, staUp = false;
 uint32_t apUntilMs = 0;                   // the setup network started with the button; 0: no limit
 String wifiSsid, wifiPass, siteUrl, siteToken;
 
+bool tapped = false;                      // the button went down since readButton() looked last
+bool buttonDown = false;
+uint32_t buttonMs = 0;                    // when it did
+
 int ears[2] = {-1, -1};                   // the flaps whose switches are heard, pipes 0 and 1
+int watched = -1;                         // the flap being watched, see watchStart()
 LearnState learn = L_OFF;
 uint32_t learnMs = 0, learnPressMs = 0, learnDownMs = 0;
 bool learnHaveDown = false;
@@ -73,9 +79,12 @@ const char *learnText = "";
 static const size_t LOG_MAX = 200 * 1024;
 bool storageOk = false;
 
+// Seconds since the start. millis() starts over after 49.7 days, this does not.
+static uint32_t uptime() { return (uint32_t)(esp_timer_get_time() / 1000000); }
+
 static void logLine(const char *fmt, ...) {
   char line[200];
-  int n = snprintf(line, sizeof line, "%8lu.%03lu  ", (unsigned long)(millis() / 1000), (unsigned long)(millis() % 1000));
+  int n = snprintf(line, sizeof line, "%8lu.%03lu  ", (unsigned long)uptime(), (unsigned long)(esp_timer_get_time() / 1000 % 1000));
   va_list ap;
   va_start(ap, fmt);
   vsnprintf(line + n, sizeof line - n, fmt, ap);
@@ -96,7 +105,7 @@ static void logLine(const char *fmt, ...) {
 static void addEvent(const char *id, flap::Kind kind, int value) {
   Event &e = events[++eventSeq % MAX_EVENTS];
   e.seq = eventSeq;
-  e.ms = millis();
+  e.s = uptime();
   snprintf(e.id, sizeof e.id, "%s", id);
   e.kind = kind;
   e.value = (int16_t)value;
@@ -186,9 +195,12 @@ static int findSlot(const char *id) {
 // One setting, from the board's page or from the website. id empty: for the
 // whole board. False if there is no such setting or the value makes no sense.
 static bool applySetting(const char *id, const char *key, const String &value) {
-  long n = value.toInt();
+  char *end;
+  long n = strtol(value.c_str(), &end, 10);
+  if (!value.length() || *end) n = -1;   // not a number, or one with something behind it
+  bool yesNo = n == 0 || n == 1;
   if (!id[0]) {
-    if (!strcmp(key, "buzzer")) buzzer = n != 0;
+    if (!strcmp(key, "buzzer") && yesNo) buzzer = n;
     else if (!strcmp(key, "warn") && n >= flap::WARN_MIN_S && n <= flap::WARN_MAX_S) warnS = (uint8_t)n;
     else return false;
     return true;
@@ -196,22 +208,25 @@ static bool applySetting(const char *id, const char *key, const String &value) {
   int i = findSlot(id);
   if (i < 0) return false;
   Slot &s = slots[i];
-  if (!strcmp(key, "auto")) {
-    if (s.cfg.autoClose == (n != 0)) return true;
-    s.cfg.autoClose = n != 0;
+  if (!strcmp(key, "auto") && yesNo) {
+    if (s.cfg.autoClose == n) return true;
+    s.cfg.autoClose = n;
     s.f.recount(millis());
   } else if (!strcmp(key, "delay") && n >= flap::DELAY_MIN_S && n <= flap::DELAY_MAX_S) {
     if (s.cfg.delayS == n) return true;
     s.cfg.delayS = (uint16_t)n;
     s.f.recount(millis());
-  } else if (!strcmp(key, "name") && value.length()) {
-    size_t len = value.length();
+  } else if (!strcmp(key, "name")) {
+    String text = value;
+    text.trim();
+    size_t len = text.length();
+    if (!len) return false;
     if (len > NAME_LEN - 1) {   // cut between two characters, not inside one
       len = NAME_LEN - 1;
-      while (len && ((uint8_t)value[len] & 0xC0) == 0x80) len--;
+      while (len && ((uint8_t)text[len] & 0xC0) == 0x80) len--;
     }
     char name[NAME_LEN] = "";
-    memcpy(name, value.c_str(), len);
+    memcpy(name, text.c_str(), len);
     if (!strcmp(name, s.name)) return true;
     memcpy(s.name, name, NAME_LEN);
   } else return false;
@@ -223,6 +238,28 @@ static void editedHere() {
   settingsDirty = true;
   editCount++;
   saveGlobals();
+}
+
+// ---------- the button ----------
+// Short press, on BOOT or on the added button: keep the flap open, the whole
+// time again. Also read during the radio's waits, which can take half a second:
+// the last moment before a flap closes is when the button matters most.
+
+static bool buttonTouched() { return digitalRead(BOOT_PIN) == LOW || digitalRead(PIN_BUTTON) == LOW; }
+
+static void pollButton() {
+  static bool lastRaw = false;
+  static uint32_t changedMs = 0;
+  uint32_t now = millis();
+  bool raw = buttonTouched();
+  if (raw != lastRaw) { lastRaw = raw; changedMs = now; }
+  if (raw == buttonDown || now - changedMs < 30) return;
+  buttonDown = raw;
+  if (raw) { tapped = true; buttonMs = now; }
+}
+
+static void waitFor(uint32_t ms) {
+  for (uint32_t t0 = millis(); millis() - t0 < ms; delay(1)) pollButton();
 }
 
 // ---------- radio ----------
@@ -241,14 +278,19 @@ static void moduleLost(const char *where) {
   logLine("radio module fault: %s", where);
 }
 
-// Exact listening on channel 4, on the addresses of the first two flaps: the
-// chip compares only two whole addresses at a time. The other flaps are found
-// open by the regular question instead. The board never answers anything.
+// Exact listening on channel 4, on the addresses of two flaps: the chip
+// compares only two whole addresses at a time. The first two, unless another
+// one is about to close or closing: then a press of its switch is what must not
+// be missed. The others are found open by the regular question instead. The
+// board never answers anything.
 static void listenStart() {
   ears[0] = ears[1] = -1;
   int n = 0;
-  for (int i = 0; i < MAX_FLAPS && n < 2; i++)
-    if (slots[i].used) ears[n++] = i;
+  for (int first = 1; first >= 0; first--)
+    for (int i = 0; i < MAX_FLAPS && n < 2; i++) {
+      bool closing = slots[i].f.state == flap::WARNING || slots[i].f.state == flap::SENT;
+      if (slots[i].used && closing == (first == 1)) ears[n++] = i;
+    }
   if (!moduleOk || !n) return;
   if (!freshModule()) return moduleLost("listening");
   radio.setAutoAck(false);
@@ -256,14 +298,21 @@ static void listenStart() {
   radio.disableCRC();
   radio.setAddressWidth(5);
   radio.setPayloadSize(blum::WIDTH);
-  for (int p = 0; p < 2; p++) {
+  for (int p = 0; p < n; p++) {
     uint8_t air[5], reg[5];
-    blum::address(slots[ears[p < n ? p : 0]].rec.link, blum::PIPE_PRESS, air);
+    blum::address(slots[ears[p]].rec.link, blum::PIPE_PRESS, air);
     blum::toRegister(air, reg);
     radio.openReadingPipe((uint8_t)p, reg);
   }
+  if (n == 1) radio.closeReadingPipe(1);   // it is open after a start; two pipes must not share an address
   radio.setChannel(LISTEN_CH);
   radio.startListening();
+}
+
+static void notePress(Slot &s, int type, const uint8_t *payload) {
+  if (!s.presses.note(type, payload, millis())) return;
+  SlotSink sink(s);
+  s.f.onPress(millis(), sink);
 }
 
 static void hearFrame(const uint8_t *raw, uint8_t pipe) {
@@ -274,11 +323,7 @@ static void hearFrame(const uint8_t *raw, uint8_t pipe) {
   blum::Frame f;
   if (!blum::decodeExact(air, raw, blum::WIDTH, f)) return;
   int type = blum::pressType(f.p, f.len);
-  if (type < 0) return;
-  if (s.presses.note(type, f.p, millis())) {
-    SlotSink sink(s);
-    s.f.onPress(millis(), sink);
-  }
+  if (type >= 0) notePress(s, type, f.p);
 }
 
 // The chip keeps 3 frames, and the switch's come 1.25 ms apart at the least.
@@ -336,6 +381,7 @@ static int txFrame(const uint8_t *payload, uint8_t len) {
       radio.flush_tx();
       return -1;
     }
+    pollButton();
   }
 }
 
@@ -363,13 +409,14 @@ static SendResult sendUntilAck(const uint8_t *payload, uint8_t len, uint32_t bud
     if (got || millis() - t0 >= budgetMs) return r;
     // The drive listens on its channels by turns; a pause that changes keeps
     // the tries from falling into step with it.
-    if (k % 3 == 2) delay(1 + (k / 3) % 5);
+    if (k % 3 == 2) waitFor(1 + (k / 3) % 5);
   }
 }
 
 // The flap's position: a one-byte frame, which is no Blum command, to the
-// drive's second address. Asked twice, because a receiver loads the data of its
-// answer in advance and the first answer may be from before.
+// drive's second address. Asked three times: a receiver loads the data of its
+// answer in advance, so the first answer is from before, and so may the second
+// be if an acknowledgement got lost.
 static blum::Position askPosition(const Slot &s, uint8_t *raw) {
   uint8_t air[5], ack[32];
   const uint8_t zero = 0x00;
@@ -378,8 +425,8 @@ static blum::Position askPosition(const Slot &s, uint8_t *raw) {
   for (int high = 0; high < 2; high++) {
     if (!sendStart(air, high)) { moduleLost("asking"); break; }
     bool got = false;
-    for (int k = 0; k < 2; k++) {
-      if (k) delay(60);
+    for (int k = 0; k < 3; k++) {
+      if (k) waitFor(60);
       SendResult r = sendUntilAck(&zero, 1, 200);
       if (r.fault) { moduleLost("asking"); return blum::SILENT; }
       got = r.acked;
@@ -397,8 +444,9 @@ static blum::Position askPosition(const Slot &s, uint8_t *raw) {
 // carry the same packet number and count as one for the receiver, but a second
 // send, on another channel say, would open the flap again if only the
 // acknowledgement of the first was lost. Without an acknowledgement for the
-// short one, nothing more is sent.
+// short one, nothing more is sent; nor if the button is pressed in between.
 static flap::Outcome sendPress(const Slot &s) {
+  if (tapped || buttonTouched()) return flap::CALLED_OFF;
   uint8_t air[5];
   blum::address(s.rec.link, blum::PIPE_PRESS, air);
   for (int high = 0; high < 2; high++) {
@@ -406,7 +454,8 @@ static flap::Outcome sendPress(const Slot &s) {
     SendResult r = sendUntilAck(s.rec.down, blum::SHORT_LEN, 250);
     if (r.fault) { moduleLost("sending"); return flap::NOT_SENT; }
     if (!r.acked) continue;
-    delay(s.rec.gapMs);
+    waitFor(s.rec.gapMs);
+    if (tapped || buttonTouched()) return flap::CALLED_OFF;
     radio.setRetries(4, 15);
     int got = txFrame(s.rec.up, blum::LONG_LEN);
     if (got < 0) moduleLost("sending");
@@ -421,7 +470,7 @@ static void moduleCheck(uint32_t now) {
   static uint32_t last = 0;
   if (now - last < (moduleOk ? 1000UL : 10000UL)) return;
   last = now;
-  if (learn == L_FIND || learn == L_RECORD) return;
+  if (learn == L_FIND || learn == L_RECORD || watched >= 0) return;
   if (moduleOk && ears[0] >= 0 && radio.getChannel() != LISTEN_CH) moduleLost("channel register");
   if (moduleOk) return;
   if (!freshModule()) return;
@@ -444,17 +493,23 @@ static void learnEnd(LearnState s, const char *text) {
   listenStart();
 }
 
-static void learnStart() {
-  if (!moduleOk) return learnEnd(L_FAILED, "The radio module does not answer.");
-  int room = 0;
-  for (int i = 0; i < MAX_FLAPS; i++) room += !slots[i].used;
-  if (!room) return learnEnd(L_FAILED, "There is no room for another flap.");
-  // The other flaps wait meanwhile: one about to close gets its whole time again.
+// The flaps wait while the radio is busy with something else: one about to
+// close gets its whole time again.
+static void flapsWait() {
   for (Slot &s : slots) {
     if (!s.used || s.f.state != flap::WARNING) continue;
     SlotSink sink(s);
     s.f.keepOpen(millis(), sink);
   }
+}
+
+static void learnStart() {
+  watched = -1;
+  if (!moduleOk) return learnEnd(L_FAILED, "The radio module does not answer.");
+  int room = 0;
+  for (int i = 0; i < MAX_FLAPS; i++) room += !slots[i].used;
+  if (!room) return learnEnd(L_FAILED, "There is no room for another flap.");
+  flapsWait();
   // The chip takes a 2-byte address with its CRC off and then hands over
   // whatever follows AA DD, Blum's preamble and first address byte. Frames are
   // picked out by their CRC (nrf24_check, "How the sniffer works").
@@ -488,7 +543,7 @@ static void learnRecord(const uint8_t link[blum::LINK]) {
   blum::address(link, blum::PIPE_PRESS, air);
   blum::toRegister(air, reg);
   radio.openReadingPipe(0, reg);
-  radio.openReadingPipe(1, reg);
+  radio.closeReadingPipe(1);
   radio.setChannel(LISTEN_CH);
   radio.startListening();
   learn = L_RECORD;
@@ -544,10 +599,13 @@ static void learnStep() {
         radio.read(raw + 1, 32);
         raw[0] = 0xDD;   // the byte the address match took
         bool ok = pipe == 1 ? esb::decode(raw, 33, f, 5, 0, 0xDD) : esb::decode(raw + 1, 32, f, 5, 16, 0xDD);
-        if (!ok || f.addr[4] != blum::PIPE_PRESS || blum::pressType(f.payload, f.len) < 0) continue;
+        int type = ok ? blum::pressType(f.payload, f.len) : -1;
+        if (type < 0 || f.addr[4] != blum::PIPE_PRESS) continue;
         char id[7];
         blum::idText(f.addr + 1, id);
-        if (findSlot(id) >= 0) {
+        int known = findSlot(id);
+        if (known >= 0) {
+          notePress(slots[known], type, f.payload);
           learnText = "That is the switch of a flap the board already knows. Press the switch of the new one.";
           continue;
         }
@@ -578,36 +636,95 @@ static void learnStep() {
 
 static bool learning() { return learn == L_FIND || learn == L_RECORD || learn == L_CHECK; }
 
+// ---------- watching a flap ----------
+// For what only the cabinet can tell: which position does a drive answer while
+// its flap moves, or has stopped halfway? Asked about three times a second for
+// 30 s; each new answer is kept with its time, for the page and the log. Nothing
+// is sent that moves the flap, and the rules wait meanwhile.
+
+static const uint32_t WATCH_MS = 30000;
+uint32_t watchMs = 0;       // when it began
+char watchId[7] = "";       // the flap watched last
+String watchText;           // and its answers
+
+static void watchStart(int i) {
+  flapsWait();
+  watched = i;
+  watchMs = millis();
+  watchText = "";
+  blum::idText(slots[i].rec.link, watchId);
+  logLine("%s watched for %lu s", watchId, (unsigned long)(WATCH_MS / 1000));
+}
+
+static void watchStep() {
+  static uint32_t lastMs = 0;
+  static int shown = 0;
+  uint32_t now = millis();
+  if (now - watchMs >= WATCH_MS || !moduleOk || !slots[watched].used) {
+    watched = -1;
+    listenStart();
+    return;
+  }
+  if (watchText.length() && now - lastMs < 300) return waitFor(5);
+  lastMs = now;
+  uint8_t raw = 0;
+  int answer = askPosition(slots[watched], &raw) == blum::SILENT ? -1 : raw;
+  if (watchText.length() && (answer == shown || watchText.length() > 600)) return;
+  shown = answer;
+  uint32_t at = (millis() - watchMs) / 100;
+  char part[32];
+  int n = snprintf(part, sizeof part, "%s%lu.%lu s ", watchText.length() ? ", " : "", (unsigned long)(at / 10), (unsigned long)(at % 10));
+  if (answer < 0) snprintf(part + n, sizeof part - n, "nothing");
+  else snprintf(part + n, sizeof part - n, "%02X", answer);
+  watchText += part;
+  logLine("%s answers %s", watchId, part + (part[0] == ',' ? 2 : 0));
+}
+
 // ---------- the flaps ----------
 
+// One question or one press at a time, so that the page and the switch get
+// their turn. A flap that is about to close comes first, so that its answer is
+// still fresh when the press goes out; the others by turns, so that one whose
+// drive is slow to answer does not keep the rest waiting.
 static void flapsTick() {
-  for (int i = 0; i < MAX_FLAPS; i++) {
-    if (!slots[i].used) continue;
-    Slot &s = slots[i];
-    flap::Act act = s.f.tick(millis(), s.cfg);
-    if (act == flap::NOTHING) continue;
-    SlotSink sink(s);
-    if (!moduleOk) {   // no radio: nobody can answer
-      if (act == flap::SEND) s.f.onSent(millis(), flap::NOT_SENT, sink);
-      else s.f.onPosition(millis(), blum::SILENT, 0, s.cfg, warnS, sink);
-      continue;
+  static int next = 0;
+  for (int first = 1; first >= 0; first--)
+    for (int k = 0; k < MAX_FLAPS; k++) {
+      int i = (next + k) % MAX_FLAPS;
+      Slot &s = slots[i];
+      if (!s.used || (s.f.state == flap::WARNING) != (first == 1)) continue;
+      flap::Act act = s.f.tick(millis(), s.cfg);
+      if (act == flap::NOTHING) continue;
+      SlotSink sink(s);
+      if (!moduleOk) {   // no radio: nobody can answer
+        if (act == flap::SEND) s.f.onSent(millis(), flap::NOT_SENT, sink);
+        else s.f.onPosition(millis(), blum::SILENT, 0, s.cfg, warnS, sink);
+        continue;
+      }
+      if (act == flap::ASK) {
+        uint8_t raw = 0;
+        blum::Position p = askPosition(s, &raw);
+        s.f.onPosition(millis(), p, raw, s.cfg, warnS, sink);
+      } else {
+        flap::Outcome o = sendPress(s);
+        s.f.onSent(millis(), o, sink);
+      }
+      listenStart();
+      next = i + 1;
+      return;
     }
-    if (act == flap::ASK) {
-      uint8_t raw = 0;
-      blum::Position p = askPosition(s, &raw);
-      s.f.onPosition(millis(), p, raw, s.cfg, warnS, sink);
-    } else {
-      flap::Outcome o = sendPress(s);
-      s.f.onSent(millis(), o, sink);
-    }
-    listenStart();
-    return;   // one at a time: the page and the switch get their turn
-  }
 }
 
 static bool anyIn(flap::State st) {
   for (const Slot &s : slots)
     if (s.used && s.f.state == st) return true;
+  return false;
+}
+
+// A drive that does not answer, or not with a position: its flap cannot be closed.
+static bool anyTrouble() {
+  for (const Slot &s : slots)
+    if (s.used && s.f.trouble() != flap::FINE) return true;
   return false;
 }
 
@@ -622,14 +739,15 @@ static bool keepOpen(int only) {
   return any;
 }
 
-// ---------- light, buzzer, button ----------
+// ---------- light, buzzer, long press ----------
 
 // amber, fast    the flap closes in a moment: press the button to keep it open
-// amber, steady  something kept a flap from closing: close it yourself
+// amber, steady  a flap did not close, or a drive does not answer: look yourself
 // white, slow    adding a flap: press its switch
 // red, slow      the radio module does not answer
 // blue blip      a flap is open and the time runs
 // green blip     all closed
+// dark           just started: the drives have not been asked yet
 static void setLed(uint8_t r, uint8_t g, uint8_t b) {
 #ifdef RGB_BUILTIN
   static uint32_t shown = 0xFFFFFFFF;
@@ -647,9 +765,9 @@ static void showLight(uint32_t now) {
   if (anyIn(flap::WARNING)) setLed(fast ? 120 : 0, fast ? 50 : 0, 0);
   else if (learning()) setLed(slow ? 40 : 0, slow ? 40 : 0, slow ? 40 : 0);
   else if (!moduleOk) setLed(slow ? 40 : 0, 0, 0);
-  else if (anyIn(flap::BLOCKED)) setLed(40, 16, 0);
+  else if (anyIn(flap::BLOCKED) || anyTrouble()) setLed(40, 16, 0);
   else if (anyIn(flap::OPEN) || anyIn(flap::SENT)) setLed(0, 0, blip ? 40 : 0);
-  else setLed(0, blip ? 20 : 0, 0);
+  else setLed(0, blip && !anyIn(flap::UNKNOWN) ? 20 : 0, 0);
 }
 
 static void soundWarning(uint32_t now) {
@@ -662,18 +780,16 @@ static void soundWarning(uint32_t now) {
 
 static void apStart(uint32_t forMs);
 
-// Short press, on BOOT or on the added button: keep the flap open, the whole
-// time again. Held for 3 s: the setup network for 10 minutes.
-static void readButton(uint32_t now) {
-  static bool lastRaw = false, pressed = false, longDone = false;
-  static uint32_t changedMs = 0, pressedMs = 0;
-  bool raw = digitalRead(BOOT_PIN) == LOW || digitalRead(PIN_BUTTON) == LOW;
-  if (raw != lastRaw) { lastRaw = raw; changedMs = now; }
-  if (raw != pressed && now - changedMs >= 30) {
-    pressed = raw;
-    if (pressed) { pressedMs = now; longDone = false; keepOpen(-1); }
+// A press keeps the flaps open; held for 3 s, it also opens the setup network
+// for 10 minutes.
+static void readButton() {
+  static bool longDone = false;
+  pollButton();
+  if (tapped) {
+    tapped = longDone = false;
+    keepOpen(-1);
   }
-  if (pressed && !longDone && now - pressedMs >= 3000) {
+  if (buttonDown && !longDone && millis() - buttonMs >= 3000) {
     longDone = true;
     apStart(600000);
   }
@@ -709,9 +825,10 @@ static String stateJson(uint32_t since, int maxEvents) {
   jsonText(s, VERSION);
   s += ',';
   jsonNum(s, "boot", (long)bootId);
-  jsonNum(s, "up", (long)(now / 1000));
+  jsonNum(s, "up", (long)uptime());
   jsonNum(s, "rev", (long)settingsRev);
   jsonNum(s, "dirty", settingsDirty);
+  jsonNum(s, "edit", (long)editCount);   // with "dirty": which change, so that a repeated message is known as one
   jsonNum(s, "module", moduleOk);
   jsonNum(s, "faults", (long)moduleFaults);
   jsonNum(s, "buzzer", buzzer);
@@ -734,6 +851,7 @@ static String stateJson(uint32_t since, int maxEvents) {
     s += ",\"state\":";
     jsonText(s, flap::stateName(sl.f.state));
     s += ',';
+    jsonNum(s, "trouble", sl.f.trouble());
     jsonNum(s, "auto", sl.cfg.autoClose);
     jsonNum(s, "delay", sl.cfg.delayS);
     jsonNum(s, "for", (long)((now - sl.f.sinceMs) / 1000));
@@ -754,7 +872,7 @@ static String stateJson(uint32_t since, int maxEvents) {
     const Event &e = events[n % MAX_EVENTS];
     s += '{';
     jsonNum(s, "seq", (long)e.seq);
-    jsonNum(s, "ago", (long)((now - e.ms) / 1000));
+    jsonNum(s, "ago", (long)(uptime() - e.s));
     s += "\"flap\":";
     jsonText(s, e.id);
     s += ",\"kind\":";
@@ -777,7 +895,7 @@ static const uint32_t SITE_EVERY_MS = 30000, SITE_SOON_MS = 2000, SITE_BACKOFF_M
 std::atomic<uint8_t> siteState{SITE_IDLE};
 String siteBody, siteReply, siteUseUrl, siteUseToken;
 int siteCode = 0;                  // the last HTTP status, or HTTPClient's negative error
-uint32_t siteNextMs = 0, siteOkMs = 0, siteAcked = 0, siteSentEdit = 0, siteSeenSeq = 0;
+uint32_t siteNextMs = 0, siteOkS = 0, siteAcked = 0, siteSentEdit = 0, siteSeenSeq = 0;
 bool siteEver = false;
 int siteFails = 0;
 
@@ -854,10 +972,12 @@ static bool siteApply(const String &reply) {
 
 static void siteTick(uint32_t now) {
   if (siteState.load() == SITE_DONE) {
-    bool ok = siteCode == 200 && siteApply(siteReply);
-    if (ok) {
+    if (siteUseUrl != siteUrl || siteUseToken != siteToken) {   // the website was changed meanwhile: not its answer
+      siteCode = 0;
+      siteNextMs = now;
+    } else if (siteCode == 200 && siteApply(siteReply)) {
       siteEver = true;
-      siteOkMs = now;
+      siteOkS = uptime();
       siteFails = 0;
       siteNextMs = now + (siteAcked < siteSeenSeq ? SITE_SOON_MS : SITE_EVERY_MS);
     } else {
@@ -880,6 +1000,24 @@ static void siteTick(uint32_t now) {
 }
 
 // ---------- the board's own page ----------
+
+// Another website can lead a browser to this board under a name of its own
+// choosing and would then pass for this page (DNS rebinding). So the board
+// answers only to its address and to the names a home network gives it.
+static bool ownName() {
+  static const char *const HOME[] = {".local", ".lan", ".home", ".home.arpa", ".internal", ".localdomain", ".fritz.box"};
+  String host = server.hostHeader();
+  if (host.indexOf(':') >= 0) host = host.substring(0, host.indexOf(':'));
+  host.toLowerCase();
+  bool address = true;
+  for (size_t i = 0; i < host.length(); i++) address &= host[i] == '.' || (host[i] >= '0' && host[i] <= '9');
+  if (address || host == HOSTNAME) return true;
+  if (host.startsWith((String(HOSTNAME) + ".").c_str()))
+    for (const char *end : HOME)
+      if (host.endsWith(end)) return true;
+  server.send(403, "text/plain", "Open http://flaps.local or the board's address.");
+  return false;
+}
 
 static bool fromPage() {   // another website cannot set this header, so it cannot change anything here
   if (server.header("X-Flaps") == "1") return true;
@@ -909,7 +1047,13 @@ static void handleState() {
   s += ",\"siteCode\":";
   s += String(siteCode);
   s += ",\"siteAgo\":";
-  s += siteEver ? String((unsigned long)((millis() - siteOkMs) / 1000)) : String(-1);
+  s += siteEver ? String((unsigned long)(uptime() - siteOkS)) : String(-1);
+  s += ",\"watching\":";
+  s += watched >= 0 ? "1" : "0";
+  s += ",\"watch\":";
+  jsonText(s, watchId);
+  s += ",\"answers\":";
+  jsonText(s, watchText.c_str());
   s += '}';
   server.send(200, "application/json", s);
 }
@@ -927,6 +1071,11 @@ static void handleAct() {
   String what = server.arg("do");
   int i = findSlot(server.arg("flap").c_str());
   if (what == "learn") { learnStart(); return done(true); }
+  if (what == "watch") {
+    bool can = i >= 0 && moduleOk && !learning();
+    if (can) watchStart(i);
+    return done(can, "Not possible right now.");
+  }
   if (what == "stop") { if (learning()) learnEnd(L_OFF, "Stopped."); else learn = L_OFF; return done(true); }
   if (i < 0) return done(false, "No such flap.");
   if (what == "keep") return done(keepOpen(i), "The flap is not open.");
@@ -938,7 +1087,7 @@ static void handleAct() {
     saveSlot(i);
     addEvent(id, flap::K_REMOVED, 0);
     editedHere();
-    listenStart();
+    if (!learning()) listenStart();
     return done(true);
   }
   done(false, "What?");
@@ -948,6 +1097,7 @@ static void wifiJoin();
 static void handleNet() {
   if (!fromPage()) return;
   if (server.hasArg("ssid")) {
+    if (server.arg("pass").length() && !server.arg("ssid").length()) return done(false, "The network's name is missing.");
     wifiSsid = server.arg("ssid");
     if (server.arg("pass").length() || !wifiSsid.length()) wifiPass = server.arg("pass");
     prefs.putString("ssid", wifiSsid);
@@ -962,11 +1112,13 @@ static void handleNet() {
   if (url.length() && !url.startsWith("https://") && !url.startsWith("http://")) return done(false, "Start with https://");
   String token = server.arg("token");
   token.trim();
+  if (token.length() && !url.length()) return done(false, "The website's address is missing.");
   if (token.length() || url != siteUrl) siteToken = token;   // a key is never sent to another address than its own
   siteUrl = url;
   prefs.putString("site", siteUrl);
   prefs.putString("token", siteToken);
-  siteFails = 0;
+  siteFails = siteCode = 0;
+  siteEver = false;
   siteNextMs = millis();
   siteAcked = 0;
   settingsRev = 0;   // the settings of a new website come from here
@@ -974,23 +1126,34 @@ static void handleNet() {
   done(true);
 }
 
+// In pieces, and for 10 s at most: a phone that walks out of reach must not
+// hold up the flaps until the watchdog restarts the board.
 static void sendLog(const char *path) {
   File f = LittleFS.open(path, "r");
   if (!f) { server.send(404, "text/plain", "empty"); return; }
-  server.streamFile(f, "text/plain");
+  server.setContentLength(f.size());
+  server.send(200, "text/plain", "");
+  uint8_t part[1024];
+  int n;
+  for (uint32_t t0 = millis(); millis() - t0 < 10000 && (n = f.read(part, sizeof part)) > 0;)
+    if (server.client().write(part, n) != (size_t)n) break;
   f.close();
+}
+
+static void route(const char *path, HTTPMethod method, void (*answer)()) {
+  server.on(path, method, [answer]() { if (ownName()) answer(); });
 }
 
 static void setupRoutes() {
   static const char *HEADERS[] = {"X-Flaps"};
   server.collectHeaders(HEADERS, 1);
-  server.on("/", HTTP_GET, []() { server.send(200, "text/html", PAGE_HTML); });
-  server.on("/state", HTTP_GET, handleState);
-  server.on("/set", HTTP_POST, handleSet);
-  server.on("/act", HTTP_POST, handleAct);
-  server.on("/net", HTTP_POST, handleNet);
-  server.on("/log", HTTP_GET, []() { sendLog("/log.txt"); });
-  server.on("/old", HTTP_GET, []() { sendLog("/old.txt"); });
+  route("/", HTTP_GET, []() { server.send(200, "text/html", PAGE_HTML); });
+  route("/state", HTTP_GET, handleState);
+  route("/set", HTTP_POST, handleSet);
+  route("/act", HTTP_POST, handleAct);
+  route("/net", HTTP_POST, handleNet);
+  route("/log", HTTP_GET, []() { sendLog("/log.txt"); });
+  route("/old", HTTP_GET, []() { sendLog("/old.txt"); });
 }
 
 // ---------- Wi-Fi ----------
@@ -1002,9 +1165,11 @@ static void apStart(uint32_t forMs) {
   if (apUntilMs == 0 && forMs) apUntilMs = 1;
   if (apOn) return;
   WiFi.mode(staOn ? WIFI_AP_STA : WIFI_AP);
+  esp_wifi_set_country_code("CH", true);   // allows channel 13; needs the driver, which mode() starts
   apOn = WiFi.softAP(AP_SSID, AP_PASSWORD, AP_CHANNEL, 0, 3) || WiFi.softAP(AP_SSID, AP_PASSWORD, 6, 0, 3);
-  logLine(apOn ? "network %s open, page at http://%s" : "network %s did not start (%s)", AP_SSID,
-          WiFi.softAPIP().toString().c_str());
+  WiFi.setTxPower(WIFI_POWER_15dBm);
+  if (apOn) logLine("network %s open on channel %d, page at http://%s", AP_SSID, (int)WiFi.channel(), WiFi.softAPIP().toString().c_str());
+  else logLine("network %s did not start", AP_SSID);
 }
 
 static void apStop() {
@@ -1015,6 +1180,15 @@ static void apStop() {
   logLine("network %s off", AP_SSID);
 }
 
+// WiFi's own reconnecting gives up after some errors, and searches without a
+// pause after others, which leaves the board's own network unusable. So it is
+// off, and wifiTick() tries again.
+uint32_t wifiTriedMs = 0;
+static void wifiTry() {
+  wifiTriedMs = millis();
+  WiFi.begin(wifiSsid.c_str(), wifiPass.c_str());
+}
+
 static void wifiJoin() {
   if (staOn) WiFi.disconnect();
   staUp = false;
@@ -1022,8 +1196,9 @@ static void wifiJoin() {
   if (!staOn) return apStart(0);
   WiFi.setHostname(HOSTNAME);   // counts only if set before the mode
   WiFi.mode(apOn ? WIFI_AP_STA : WIFI_STA);
-  WiFi.setAutoReconnect(true);
-  WiFi.begin(wifiSsid.c_str(), wifiPass.c_str());
+  esp_wifi_set_country_code("CH", true);
+  WiFi.setAutoReconnect(false);
+  wifiTry();
   // Our own antenna is centimetres from the radio module: no more power than needed.
   WiFi.setTxPower(WIFI_POWER_15dBm);
 }
@@ -1044,7 +1219,8 @@ static void wifiTick(uint32_t now) {
     if (apOn && !apUntilMs) apUntilMs = now + 60000;   // the phone gets a minute to see the new address
   }
   if (!up && staUp) logLine("home network lost");
-  if (up || !staOn) downMs = now;
+  if (up || !staOn) downMs = wifiTriedMs = now;
+  else if (millis() - wifiTriedMs >= (apOn ? 60000UL : 30000UL)) wifiTry();
   staUp = up;
   if (staOn && !up && now - downMs > 180000 && !apOn) apStart(0);
   if (apOn && staOn && apUntilMs && flap::reached(now, apUntilMs)) apStop();
@@ -1059,6 +1235,7 @@ static const char *resetText() {
     case ESP_RST_PANIC: return "crash";
     case ESP_RST_TASK_WDT: case ESP_RST_INT_WDT: case ESP_RST_WDT: return "hung, restarted by the watchdog";
     case ESP_RST_SW: return "restart";
+    case ESP_RST_USB: return "reset over USB";
     default: return "other";
   }
 }
@@ -1068,6 +1245,7 @@ void setup() {
   pinMode(PIN_CE, OUTPUT); digitalWrite(PIN_CE, LOW);
   pinMode(BOOT_PIN, INPUT_PULLUP);
   pinMode(PIN_BUTTON, INPUT_PULLUP);
+  Serial.setTxBufferSize(4096);   // the whole answer to 's'
   Serial.begin(115200);
   Serial.setTxTimeoutMs(0);   // never wait for a computer that is not there
   SPI.begin(PIN_SCK, PIN_MISO, PIN_MOSI);
@@ -1083,7 +1261,6 @@ void setup() {
   listenStart();
   setupRoutes();
   WiFi.persistent(false);
-  esp_wifi_set_country_code("CH", true);
   wifiJoin();
   server.begin();
   xTaskCreate(siteTask, "site", 12288, nullptr, 1, nullptr);
@@ -1096,8 +1273,9 @@ void setup() {
 void loop() {
   server.handleClient();
   uint32_t now = millis();
-  if (learning()) {
-    learnStep();
+  if (learning() || watched >= 0) {
+    if (learning()) learnStep();
+    else watchStep();
     for (Slot &s : slots)
       if (s.used) s.f.postpone(millis(), 2000);
   } else {
@@ -1106,7 +1284,7 @@ void loop() {
     flapsTick();
   }
   moduleCheck(now);
-  readButton(now);
+  readButton();
   showLight(now);
   soundWarning(now);
   wifiTick(now);

@@ -61,9 +61,13 @@ struct Cabinet {
   bool present = true, obstacle = false, farAway = false;
   int loseAcks = 0;                // of this many of the board's long frames
   bool oddWhileMoving = true;      // guess: nobody has asked a moving flap yet
+  int says = -1;                   // it answers this position whatever the flap does
   uint8_t loaded = 0x01;           // the answer a receiver keeps ready is from the last question
+  int asked = 0;                   // frames sent to its position address, heard or not
+  std::function<void()> whenAsked = nullptr;   // happens right after each question that it answered
+  std::function<void()> whenSent = nullptr;    // happens once, right after the short frame of a press
   bool moving() const { return sim::nowUs < movingUntil; }
-  uint8_t positionByte() const { return moving() && oddWhileMoving ? 0x02 : (open ? 0x03 : 0x01); }
+  uint8_t positionByte() const { return says >= 0 ? (uint8_t)says : moving() && oddWhileMoving ? 0x02 : (open ? 0x03 : 0x01); }
   void toggle() {
     int recent = 0;
     for (uint64_t m : moves) recent += sim::nowUs - m < 600000000ull;
@@ -83,7 +87,9 @@ TxResult onTx(uint8_t ch, const uint8_t* to, const uint8_t* payload, uint8_t len
   TxResult r{false, 0, {}};
   if (!dpl || !crc16 || !autoAck || noAck || to[0] != 0xDD) return r;
   for (Cabinet& c : cabinets) {
-    if (!c.present || memcmp(to + 1, c.link, 3)) continue;
+    if (memcmp(to + 1, c.link, 3)) continue;
+    c.asked += to[4] == 0x02;
+    if (!c.present) continue;
     if (c.farAway && pa < RF24_PA_HIGH) continue;
     // It listens on 4 and 52 by turns; the chip tries 6 or, for the long frame, 16 times, 1.5 ms apart.
     int tries = 0, most = len == 14 ? 16 : 6;
@@ -95,13 +101,16 @@ TxResult onTx(uint8_t ch, const uint8_t* to, const uint8_t* payload, uint8_t len
       if (len != 1) problems.push_back("something else than the question went to the position address");
       r.ackPayload = {c.link[2], c.link[1], c.link[0], 0xB0, 0x02, (uint8_t)rnd(), c.loaded};
       c.loaded = c.positionByte();
+      if (c.whenAsked) c.whenAsked();
     } else if (to[4] == 0x01) {
       if (len == 14) {
         c.boardPresses++;
         if (!c.open) c.boardPressesWhileClosed++;
         c.toggle();
         if (c.loseAcks > 0) { c.loseAcks--; r.acked = false; }
-      } else if (len != 7) {
+      } else if (len == 7) {
+        if (c.whenSent) { c.whenSent(); c.whenSent = nullptr; }
+      } else {
         problems.push_back("a frame of an unknown length went to the drive");
       }
     }
@@ -139,9 +148,13 @@ static void press(Cabinet& c, bool unheard = false) {
 // ---------- running it ----------
 
 static uint32_t maxLoopMs = 0;
+static std::vector<std::pair<uint64_t, std::function<void()>>> later;   // what happens at a given time
+static void at(double inSeconds, std::function<void()> what) { later.push_back({sim::nowUs + (uint64_t)(inSeconds * 1e6), what}); }
 static void runFor(double seconds) {
   uint64_t end = sim::nowUs + (uint64_t)(seconds * 1e6);
   while (sim::nowUs < end) {
+    for (size_t i = 0; i < later.size(); i++)
+      if (later[i].first <= sim::nowUs) { later[i].second(); later.erase(later.begin() + (long)i--); }
     uint32_t t0 = millis();
     loop();
     maxLoopMs = std::max(maxLoopMs, millis() - t0);
@@ -245,6 +258,19 @@ static void withSite() {
   expect(post("/net", {{"ssid", "home"}, {"pass", "secret"}}) == 200, "the home network is taken");
   expect(post("/net", {{"site", "https://flaps.example/"}, {"token", "key"}}) == 200, "the website is taken");
   runFor(10);
+}
+
+// The board knows cabinets[i] as its flap i, without the learning.
+static void known(int i) {
+  slots[i].used = true;
+  snprintf(slots[i].name, NAME_LEN, "Flap %d", i + 1);
+  memcpy(slots[i].rec.link, cabinets[(size_t)i].link, 3);
+  uint8_t down[7] = {0xAB, 0xCD, (uint8_t)i, 0x0A, 0x02, 1, 0}, up[14] = {0xAB, 0xCD, (uint8_t)i, 0x0B, 0x02, 2, 0, 0xA0, 0, 0xFC, 0x0B, 7, 0x10, 0};
+  memcpy(slots[i].rec.down, down, 7);
+  memcpy(slots[i].rec.up, up, 14);
+  slots[i].rec.gapMs = 120;
+  slots[i].f.start(millis());
+  listenStart();
 }
 
 static void scenario(const std::string& name) {
@@ -463,17 +489,7 @@ static void scenario(const std::string& name) {
       cabinets.push_back(c);
     }
     start();
-    for (int i = 1; i < 6; i++) {
-      slots[i].used = true;
-      snprintf(slots[i].name, NAME_LEN, "Flap %d", i + 1);
-      memcpy(slots[i].rec.link, cabinets[(size_t)i].link, 3);
-      uint8_t down[7] = {0xAB, 0xCD, (uint8_t)i, 0x0A, 0x02, 1, 0}, up[14] = {0xAB, 0xCD, (uint8_t)i, 0x0B, 0x02, 2, 0, 0xA0, 0, 0xFC, 0x0B, 7, 0x10, 0};
-      memcpy(slots[i].rec.down, down, 7);
-      memcpy(slots[i].rec.up, up, 14);
-      slots[i].rec.gapMs = 120;
-      slots[i].f.start(millis());
-    }
-    listenStart();
+    for (int i = 1; i < 6; i++) known(i);
     runFor(10);
     expect(get("/state").size() < 8000 && balanced(get("/state")), "the state is JSON");
     for (Cabinet& c : cabinets) press(c);
@@ -564,6 +580,208 @@ static void scenario(const std::string& name) {
     expect(!one().open && one().boardPresses == 1, "closed across the turn");
     runFor(3600);
     expect(one().boardPresses == 1 && balanced(get("/state")), "and quiet after it");
+  } else if (name == "a silent drive beside another") {
+    cabinets.push_back(flapNew(1));
+    start();
+    known(1);
+    runFor(5);
+    press(one());
+    runFor(1);
+    press(cabinets[1]);
+    runFor(200);
+    one().present = false;
+    runFor(300);
+    expect(!cabinets[1].open && cabinets[1].boardPresses == 1, "the other flap is closed in time");
+    int before = one().asked;
+    runFor(600);
+    printf("    %d frames in 10 minutes\n", one().asked - before);
+    expect(one().asked - before < 1000, "asked once a minute, not without a pause");
+    expect(sim::led == 0x281000 && get("/state").find("\"trouble\":1") != std::string::npos, "steady amber, and the page says why");
+    press(cabinets[1]);
+    runFor(2);
+    expect(logCount("213456 press") == 2, "the other switch is heard");
+    button();
+    expect(logHas("51A7F3 kept_open"), "and so is the button");
+    one().present = true;
+    runFor(420);
+    expect(!one().open && one().boardPresses == 1, "back in reach: closed after a warning");
+    expect(get("/state").find("\"trouble\":1") == std::string::npos, "and all is normal again");
+  } else if (name == "neither open nor closed") {
+    start();
+    press(one());
+    runFor(60);
+    one().says = 0x02;
+    runFor(600);
+    int before = one().asked;
+    runFor(600);
+    expect(one().asked - before < 200, "asked once a minute");
+    expect(one().boardPresses == 0 && logCount("51A7F3 odd") == 1, "nothing sent, reported once");
+    expect(sim::led == 0x281000 && get("/state").find("\"trouble\":2") != std::string::npos, "steady amber, and the page says why");
+    one().says = -1;
+    runFor(120);
+    expect(!one().open && one().boardPresses == 1, "closed once it says open");
+  } else if (name == "the last moment") {
+    start();
+    press(one());
+    one().whenSent = [] { sim::tapFromUs = sim::nowUs + 40000; sim::tapToUs = sim::nowUs + 160000; };
+    runFor(330);
+    expect(one().whenSent == nullptr && one().boardPresses == 0 && one().open, "a tap between the two frames still counts");
+    expect(logCount("51A7F3 kept_open") == 1 && !logHas("not_sent"), "as a tap, not as a fault");
+    int questions = 0;
+    one().whenAsked = [&] {   // in the next warning, during the first of its three questions
+      if (slots[0].f.state != flap::WARNING || ++questions != 1) return;
+      sim::tapFromUs = sim::nowUs + 5000;
+      sim::tapToUs = sim::nowUs + 60000;
+    };
+    runFor(300);
+    expect(questions > 0 && one().boardPresses == 0 && logCount("51A7F3 kept_open") == 2, "and one during the last question");
+    one().whenAsked = nullptr;
+    runFor(330);
+    expect(!one().open && one().boardPresses == 1, "without a tap it closes");
+  } else if (name == "pressed during the question") {
+    start();
+    press(one());
+    int questions = 0;
+    one().whenAsked = [&] {   // the answer is on its way when a hand closes the flap
+      if (slots[0].f.state == flap::WARNING && ++questions == 3) press(one());
+    };
+    runFor(400);
+    expect(questions == 3 && one().boardPresses == 0 && !one().open, "the switch is heard before anything is sent");
+  } else if (name == "silent after the press") {
+    one().obstacle = true;
+    start();
+    press(one());
+    one().whenSent = [&] { at(0.4, [&] { one().present = false; }); };
+    runFor(1800);
+    expect(one().boardPresses == 1 && slots[0].f.state == flap::SENT, "one press, taken by the drive");
+    one().present = true;
+    runFor(600);
+    expect(one().boardPresses == 1 && slots[0].f.state == flap::BLOCKED, "it is not sent again: a person is waited for");
+  } else if (name == "closed by the third switch") {
+    cabinets.push_back(flapNew(1));
+    cabinets.push_back(flapNew(2));
+    start();
+    known(1);
+    known(2);
+    runFor(5);
+    Cabinet& third = cabinets[2];
+    press(third);
+    while (slots[2].f.state != flap::WARNING && millis() < 600000) runFor(0.1);
+    runFor(1);
+    press(third);
+    runFor(1);
+    expect(slots[2].f.state == flap::OPEN && logCount("223456 press") == 1, "during its warning its switch is heard");
+    runFor(300);
+    expect(!third.open && third.boardPresses == 0, "closed by hand, and left alone");
+    press(one());
+    runFor(5);
+    expect(logCount("51A7F3 press") == 1, "then the first two are heard again");
+  } else if (name == "close now, then nothing") {
+    start();
+    post("/set", {{"flap", "51A7F3"}, {"key", "auto"}, {"value", "0"}});
+    press(one());
+    runFor(60);
+    one().present = false;
+    expect(post("/act", {{"do", "close"}, {"flap", "51A7F3"}}) == 200, "close now");
+    runFor(1800);
+    one().present = true;
+    runFor(1800);
+    expect(one().open && one().boardPresses == 0, "half an hour later it does not close out of the blue");
+  } else if (name == "while adding a flap") {
+    start();
+    post("/act", {{"do", "learn"}});
+    runFor(5);
+    press(one());
+    runFor(5);
+    expect(slots[0].presses.heard == 1 && learn == L_FIND, "the press of a known flap counts for that flap");
+    post("/act", {{"do", "stop"}});
+    runFor(280);
+    expect(one().open && one().boardPresses == 0, "5 minutes from the press");
+    runFor(40);
+    expect(!one().open && one().boardPresses == 1, "then it closes");
+    cabinets.push_back(flapNew(1));
+    known(1);
+    cabinets.push_back(flapNew(2));
+    runFor(5);
+    post("/act", {{"do", "learn"}});
+    post("/act", {{"do", "remove"}, {"flap", "213456"}});
+    runFor(3);
+    for (int i = 0; i < 4 && learn == L_FIND; i++) { press(cabinets[2]); runFor(8); }
+    expect(learn == L_RECORD, "taking another flap out meanwhile does not disturb it");
+  } else if (name == "values that make no sense") {
+    start();
+    for (const char* v : {"", "abc", "2", "1x", "-1"})
+      expect(post("/set", {{"flap", "51A7F3"}, {"key", "auto"}, {"value", v}}) == 400 && slots[0].cfg.autoClose, "auto: 0 or 1");
+    for (const char* v : {"", "60abc", "59", "3601", "99999999999999999999"})
+      expect(post("/set", {{"flap", "51A7F3"}, {"key", "delay"}, {"value", v}}) == 400 && slots[0].cfg.delayS == 300, "delay: 60 to 3600");
+    expect(post("/set", {{"flap", ""}, {"key", "buzzer"}, {"value", "yes"}}) == 400 && !buzzer, "buzzer: 0 or 1");
+    expect(post("/set", {{"flap", "51A7F3"}, {"key", "name"}, {"value", "   "}}) == 400, "a name needs a letter");
+    expect(post("/set", {{"flap", "51A7F3"}, {"key", "name"}, {"value", "  Tassen "}}) == 200 && !strcmp(slots[0].name, "Tassen"), "and no spaces around it");
+    expect(post("/net", {{"ssid", ""}, {"pass", "secret"}}) == 400, "a password without a network");
+    expect(post("/net", {{"site", ""}, {"token", "key"}}) == 400, "a key without a website");
+  } else if (name == "the page under another name") {
+    start();
+    expect(sim::apChannel == 13, "the board's network is on channel 13, away from Blum's");
+    for (const char* own : {"flaps.local", "FLAPS.local", "flaps", "flaps.home", "192.168.1.50", "192.168.4.1:80"}) {
+      server.host = own;
+      get("/state");
+      expect(server.code() == 200, own);
+    }
+    for (const char* other : {"flaps.example", "bad.example", "192.168.1.50.bad.example", "flaps.local.bad.example"}) {
+      server.host = other;
+      get("/state");
+      expect(server.code() == 403, other);
+      expect(post("/act", {{"do", "learn"}}) == 403, other);
+    }
+  } else if (name == "the website is changed") {
+    start();
+    withSite();
+    expect(siteEver && siteCode == 200, "the first one answers");
+    std::string first;
+    bool whole = false;
+    sim::site = [&](const std::string& u, const std::string& a, const std::string& b) {
+      first += u + " " + a + "\n";
+      whole |= u.find("new.example") != std::string::npos && b.find("\"seq\":1,") != std::string::npos;
+      if (u.find("flaps.example") != std::string::npos) {   // it is replaced while its answer is on the way
+        post("/net", {{"site", "https://new.example"}, {"token", "other"}});
+        return sim::Reply{200, "flaps 1\nrev 50\nack 1\nflap 51A7F3 auto 0\nend\n"};
+      }
+      return sim::Reply{200, "flaps 1\nrev 1\nack 0\nflap 51A7F3 auto 1\nend\n"};
+    };
+    runFor(60);
+    expect(slots[0].cfg.autoClose && settingsRev == 1, "the old website's late answer is dropped");
+    expect(whole, "and the new one gets every event");
+    expect(first.find("new.example/api/device/sync Bearer other") != std::string::npos &&
+           first.find("new.example/api/device/sync Bearer key") == std::string::npos, "each gets its own key only");
+  } else if (name == "after 50 days") {
+    sim::nowUs = 50ull * 86400 * 1000000;
+    start();
+    press(one());
+    runFor(100);
+    std::string s = get("/state");
+    expect(FakeSite::num(s, "up") >= 4320100 && FakeSite::num(s, "up") < 4320110, "the time since the start is right");
+    size_t at = s.find("\"kind\":\"boot\"");
+    expect(at != std::string::npos && FakeSite::num(s.substr(s.rfind("\"seq\"", at)), "ago") <= 106, "and so are the events'");
+  } else if (name == "watched") {
+    start();
+    press(one());
+    runFor(303);
+    expect(slots[0].f.state == flap::WARNING, "in the middle of a warning");
+    expect(post("/act", {{"do", "watch"}, {"flap", "51A7F3"}}) == 200, "watching starts");
+    runFor(3);
+    press(one());
+    runFor(10);
+    press(one());
+    runFor(10);
+    std::string s = get("/state");
+    printf("    %s\n", watchText.c_str());
+    expect(watchText.startsWith("0.") && watchText.endsWith("03") && s.find(watchText.c_str()) != std::string::npos && balanced(s), "the answers are on the page");
+    expect(logHas("s 02") && logHas("s 01") && logHas("s 03"), "and in the log");
+    expect(one().boardPresses == 0, "nothing is sent meanwhile");
+    runFor(10);
+    expect(watched < 0 && one().boardPresses == 0, "it ends by itself");
+    runFor(320);
+    expect(!one().open && one().boardPresses == 1 && moduleFaults == 0, "and the flap is closed as always");
   }
 
   for (const std::string& p : problems) expect(false, p.c_str());
@@ -572,7 +790,7 @@ static void scenario(const std::string& name) {
 }
 
 // An evening told to a real website, with real requests: the contract between
-// firmware/autoclose and web/, tested from both ends (web/test/board.sh).
+// firmware/autoclose and web/, tested from both ends (web/test/board.test.ts).
 static sim::Reply curl(const std::string& url, const std::string& auth, const std::string& body) {
   char name[] = "/tmp/boardXXXXXX";
   int fd = mkstemp(name);
@@ -620,7 +838,11 @@ int main(int argc, char** argv) {
                        "something in the way", "acknowledgement lost", "acknowledgements all lost", "drive out of reach",
                        "drive far away", "drive hard to catch", "module missing", "module resets", "power cut", "the page", "add a flap",
                        "add a flap on a noisy air", "add a flap, nobody presses", "six flaps", "used all evening", "website",
-                       "website down", "home network lost", "weeks"};
+                       "website down", "home network lost", "weeks",
+                       "a silent drive beside another", "neither open nor closed", "the last moment", "pressed during the question",
+                       "silent after the press", "closed by the third switch", "close now, then nothing", "while adding a flap",
+                       "values that make no sense", "the page under another name", "the website is changed", "after 50 days",
+                       "watched"};
   int bad = 0, ran = 0, running = 0;
   long cores = std::max(1L, sysconf(_SC_NPROCESSORS_ONLN));
   auto wait1 = [&]() {

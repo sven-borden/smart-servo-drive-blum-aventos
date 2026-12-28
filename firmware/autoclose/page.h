@@ -14,7 +14,7 @@ static const char PAGE_HTML[] PROGMEM = R"HTML(<!doctype html>
 body{margin:0 auto;max-width:640px;padding:20px 16px 48px;font:16px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--ink)}
 h1,h2,h3{font-family:Georgia,serif;font-weight:500;line-height:1.2;margin:0}
 h1{font-size:26px}h2{font-size:21px;margin:32px 0 12px}h3{font-size:20px}
-p{margin:0 0 10px}.mut{color:var(--mut);font-size:14px}
+a{color:var(--acc)}p{margin:0 0 10px}.mut{color:var(--mut);font-size:14px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:16px;margin-top:12px}
 .big{font:500 32px/1.1 Georgia,serif;margin:8px 0 4px}
 label{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;border-top:1px solid var(--line)}
@@ -83,22 +83,26 @@ function card(id){
   c.keep=el('button',{textContent:'Keep open',onclick:()=>post('/act',{do:'keep',flap:id})});
   c.close=el('button',{className:'p',textContent:'Close now',onclick:()=>post('/act',{do:'close',flap:id})});
   c.gone=el('button',{textContent:'Remove',onclick:()=>{if(c.gone.dataset.sure){post('/act',{do:'remove',flap:id})}else{c.gone.dataset.sure=1;c.gone.textContent='Remove for good?';setTimeout(()=>{delete c.gone.dataset.sure;c.gone.textContent='Remove'},4000)}}});
-  c.radio=el('p',{className:'mut'});
+  c.radio=el('p',{className:'mut'});c.heard=el('p',{className:'mut'});
+  c.watch=el('button',{textContent:'Watch for 30 s',onclick:async()=>{if(await post('/act',{do:'watch',flap:id}))say('Watching. Move the flap now.')}});
   c.box=el('div',{className:'card'},c.name,c.state,c.sub,el('label',{},'Close by itself',c.auto),el('label',{},'Minutes before it closes',c.delay),
-    el('div',{className:'row'},c.close,c.keep),el('details',{},el('summary',{textContent:'More'}),c.radio,c.gone));
+    el('div',{className:'row'},c.close,c.keep),el('details',{},el('summary',{textContent:'More'}),c.radio,c.heard,el('div',{className:'row'},c.watch,c.gone)));
   $('flaps').append(c.box);return c}
-const put=(e,k,v)=>{if(document.activeElement!==e&&e[k]!==v)e[k]=v};
+const put=(e,k,v)=>{if((e.type==='checkbox'||document.activeElement!==e)&&e[k]!==v)e[k]=v};
 async function tick(){
   let s;try{s=await(await fetch('/state')).json()}catch{$('top').textContent='The board does not answer.';return}
   $('top').textContent=(s.module?'':'The radio module does not answer. ')+'Running for '+ago(s.up)+(s.rssi?', Wi-Fi '+s.rssi+' dBm':'')+'.';
   for(const f of s.flaps){
     const c=cards[f.id]??=card(f.id);
     put(c.name,'value',f.name);put(c.auto,'checked',!!f.auto);put(c.delay,'value',String(f.delay/60));
-    c.state.textContent=STATE[f.state];
-    c.sub.textContent=f.state==='open'?(f.left>=0?'Closes in '+clock(f.left)+'. ':'Stays open. ')+'Open for '+ago(f.for)+'.':
+    const lost=f.trouble&&f.state!=='blocked';
+    c.state.textContent=!lost?STATE[f.state]:f.trouble===2?'Neither open nor closed':f.state==='unknown'?'No answer':'Last seen: '+STATE[f.state].toLowerCase();
+    c.sub.textContent=lost?(f.trouble===1?'The drive does not answer, so the board cannot close this flap. Check that the drive has power and that the board is close enough.':'So the board does not close it. Move it with its switch.'):f.state==='open'?(f.left>=0?'Closes in '+clock(f.left)+'. ':'Stays open. ')+'Open for '+ago(f.for)+'.':
       f.state==='closed'?'For '+ago(f.for)+'.':f.state==='blocked'?'Something kept it from closing. Close it with the switch.':f.state==='warning'?'Press the button on the board to keep it open.':'';
     c.close.hidden=!['open','blocked'].includes(f.state);c.keep.hidden=!['open','warning'].includes(f.state);
-    c.radio.textContent=`Drive ${f.id}. Last answer ${f.asked<0?'never':ago(f.asked)+' ago'}`+(f.raw>=0?`, position byte ${f.raw.toString(16).padStart(2,'0').toUpperCase()}`:'')+`. Presses heard ${f.heard}, missed ${f.missed}.`+(f.ears?'':' Its switch is not listened to: the board finds it open by asking once a minute.')}
+    c.radio.textContent=`Drive ${f.id}. Last answer ${f.asked<0?'never':ago(f.asked)+' ago'}`+(f.raw>=0?`, position byte ${f.raw.toString(16).padStart(2,'0').toUpperCase()}`:'')+'. '+(f.ears?`Presses heard ${f.heard}, missed ${f.missed}.`:'Its switch is not listened to: the board finds it open by asking once a minute.');
+    c.heard.textContent=s.watch===f.id?(s.watching?'Watching now. ':'')+'Position bytes when watched: '+(s.answers||'none yet')+'.':'';
+    c.watch.hidden=s.watching||s.learn>0&&s.learn<4}
   for(const id in cards)if(!s.flaps.some(f=>f.id===id)){cards[id].box.remove();delete cards[id]}
   put($('warn'),'value',String(s.warn));put($('buzzer'),'checked',!!s.buzzer);
   $('learn').hidden=!s.learn;$('ltext').textContent=s.learnText;$('lstop').textContent=s.learn>3?'Close':'Stop';$('add').hidden=s.learn>0&&s.learn<4;

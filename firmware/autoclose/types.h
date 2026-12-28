@@ -26,7 +26,7 @@ struct StoredFlap {
 };
 
 struct Event {
-  uint32_t seq, ms;
+  uint32_t seq, s;     // its number; when, in seconds since the start
   char id[7];          // the flap's, or empty: about the board
   flap::Kind kind;
   int16_t value;

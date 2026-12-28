@@ -22,19 +22,20 @@ struct Bench {
   flap::Outcome sendEnds = flap::ACKED;
   bool closes = true;                     // a send closes the flap
   int sends = 0, unsafeSends = 0;         // unsafe: not right after an answer "open"
+  int questions = 0;
   uint32_t lastSend = 0, asked = 0;
   blum::Position told = blum::SILENT;
   explicit Bench(uint32_t t0 = 0) : t(t0) { f.start(t); }
   void run(uint32_t ms) {
     for (uint32_t end = t + ms; (int32_t)(end - t) > 0; t += 100) {
       flap::Act a = f.tick(t, cfg);
-      if (a == flap::ASK) { told = real; asked = t; }
+      if (a == flap::ASK) { told = real; asked = t; questions++; }
       if (a == flap::ASK) f.onPosition(t, real, real == blum::OPEN ? 3 : (real == blum::CLOSED ? 1 : 7), cfg, 5, log);
       if (a == flap::SEND) {
         sends++;
         lastSend = t;
         if (told != blum::OPEN || t - asked > 1500) unsafeSends++;
-        if (sendEnds != flap::NOT_SENT && closes) real = blum::CLOSED;
+        if (sendEnds != flap::NOT_SENT && sendEnds != flap::CALLED_OFF && closes) real = blum::CLOSED;
         f.onSent(t, sendEnds, log);
       }
     }
@@ -149,6 +150,7 @@ int main() {
     b.real = blum::SILENT;
     b.run(3600000);
     CHECK(b.sends == 0 && b.log.count(K_SILENT) == 1);
+    CHECK(b.questions < 80 && b.f.trouble() == NO_ANSWER);   // one a minute
     b.real = blum::OPEN;
     b.run(400000);
     CHECK(b.log.count(K_ANSWERS) == 1 && b.sends == 1);
@@ -160,6 +162,10 @@ int main() {
     b.real = blum::ODD;
     b.run(3600000);
     CHECK(b.sends == 0 && b.log.count(K_ODD) == 1 && b.f.state == OPEN);
+    CHECK(b.questions < 80 && b.f.trouble() == NO_SENSE);
+    b.real = blum::CLOSED;
+    b.run(70000);
+    CHECK(b.f.trouble() == FINE);
   }
   {  // auto-close off, then on: the whole time from then on
     Bench b;
@@ -199,6 +205,100 @@ int main() {
     b.run(20000);
     CHECK(b.sends == 0 && b.f.state == CLOSED);
   }
+  {  // the press arrived, then the drive fell silent for an hour: not sent again
+    Bench b;
+    b.closes = false;
+    b.run(5000);
+    b.press();
+    while (!b.sends) b.run(100);
+    b.real = blum::SILENT;
+    b.run(3600000);
+    CHECK(b.sends == 1 && b.f.state == SENT);
+    b.real = blum::OPEN;
+    b.run(600000);
+    CHECK(b.sends == 1 && b.f.state == BLOCKED);
+  }
+  {  // the same without an acknowledgement: three tries, then a person
+    Bench b;
+    b.closes = false;
+    b.sendEnds = UNSURE;
+    b.run(5000);
+    b.press();
+    for (int i = 0; i < 6; i++) {
+      for (int k = 0; k < 9000 && b.f.state != SENT; k++) b.run(100);
+      b.real = blum::SILENT;
+      b.run(90000);
+      b.real = blum::OPEN;
+    }
+    CHECK(b.sends == 3 && b.f.state == BLOCKED);
+  }
+  {  // the button while the flap closes, or just after a press: the whole time from then on
+    Bench b;
+    b.closes = false;
+    b.sendEnds = UNSURE;
+    b.run(5000);
+    b.press();
+    while (!b.sends) b.run(100);
+    b.run(5000);
+    CHECK(!b.f.keepOpen(b.t, b.log));
+    b.run(295000);
+    CHECK(b.sends == 1);
+    Bench c;
+    c.run(5000);
+    c.press();
+    c.run(6000);
+    c.f.keepOpen(c.t, c.log);
+    c.run(303000);
+    CHECK(c.sends == 0 && c.f.state == WARNING);
+  }
+  {  // called off by the button at the last moment
+    Bench b;
+    b.sendEnds = CALLED_OFF;
+    b.closes = false;
+    b.run(5000);
+    b.press();
+    while (!b.sends) b.run(100);
+    CHECK(b.f.state == WARNING && b.f.keepOpen(b.t, b.log) && b.log.count(K_NOT_SENT) == 0);
+    b.run(299000);
+    CHECK(b.sends == 1 && b.f.state == OPEN);
+  }
+  {  // "close now" to a silent drive is forgotten, and so when the settings change
+    Bench b;
+    b.cfg.autoClose = false;
+    b.run(5000);
+    b.press();
+    b.run(20000);
+    b.real = blum::SILENT;
+    CHECK(b.f.closeNow(b.t));
+    b.run(600000);
+    b.real = blum::OPEN;
+    b.run(600000);
+    CHECK(b.sends == 0);
+    CHECK(b.f.closeNow(b.t));
+    b.f.recount(b.t);
+    b.run(600000);
+    CHECK(b.sends == 0);
+  }
+  {  // open for 60 days with auto-close off, past the turn of millis(): ages stay old, and it still closes
+    Bench b;
+    b.cfg.autoClose = false;
+    b.run(5000);
+    b.press();
+    for (int day = 0; day < 60; day++) {
+      b.run(60000);
+      for (int m = 1; m < 1440; m++) {   // a minute at a time
+        b.t += 60000;
+        if (b.f.tick(b.t, b.cfg) == ASK) b.f.onPosition(b.t, blum::OPEN, 3, b.cfg, 5, b.log);
+      }
+      CHECK(b.f.state == OPEN && b.sends == 0);
+      CHECK(day < 39 || b.t - b.f.sinceMs >= 39 * DAY_MS);
+    }
+    CHECK(b.f.closeNow(b.t));
+    b.run(10000);
+    CHECK(b.sends == 1 && b.f.state == SENT);
+    b.run(20000);
+    CHECK(b.f.state == CLOSED);
+  }
   {  // Blum's limit: 9 moves in 10 minutes and the board rests
     Bench b;
     b.cfg.delayS = 60;
@@ -222,7 +322,7 @@ int main() {
         case 1: b.real = (blum::Position)(rnd() % 4); break;   // moved by hand, or trouble
         case 2: b.f.keepOpen(b.t, b.log); break;
         case 3: b.f.closeNow(b.t); break;
-        case 4: b.sendEnds = (Outcome)(rnd() % 3); b.closes = rnd() % 4; break;
+        case 4: b.sendEnds = (Outcome)(rnd() % 4); b.closes = rnd() % 4; break;
         case 5: b.f.recount(b.t); break;
         case 6: b.f.postpone(b.t, rnd() % 5000); break;
         default: if (b.real == blum::SILENT || b.real == blum::ODD) b.real = blum::OPEN;

@@ -22,10 +22,13 @@ static const uint32_t CHECK_MS = 12000;          // after sending: ask what came
 static const uint32_t CHECK_AGAIN_MS = 10000;
 static const uint32_t RETRY_MS = 60000;          // before another warning
 static const uint32_t ANSWER_FRESH_MS = 1500;    // an older "open" does not allow a send
+static const uint32_t LISTEN_FIRST_MS = 250;     // between that "open" and the send: hear a switch pressed meanwhile
 static const uint8_t SILENT_AFTER = 5;           // questions without an answer before it is reported
+static const uint8_t ODD_AFTER = 5;              // the same for answers that are neither open nor closed
 static const uint8_t MAX_TRIES = 3;              // sends that never reached the drive
 static const uint32_t BLUM_WINDOW_MS = 600000;   // Blum: at most 10 moves in 10 minutes
 static const uint8_t BLUM_MOVES = 9;             // one kept in reserve for a person
+static const uint32_t DAY_MS = 86400000;
 
 static const uint16_t DELAY_MIN_S = 60, DELAY_MAX_S = 3600, DELAY_DEFAULT_S = 300;
 static const uint8_t WARN_MIN_S = 3, WARN_MAX_S = 60, WARN_DEFAULT_S = 5;
@@ -58,7 +61,8 @@ struct Sink {
 };
 
 enum Act : uint8_t { NOTHING, ASK, SEND };
-enum Outcome : uint8_t { ACKED, UNSURE, NOT_SENT };
+enum Outcome : uint8_t { ACKED, UNSURE, NOT_SENT, CALLED_OFF };   // called off: the button, just before it went out
+enum Trouble : uint8_t { FINE, NO_ANSWER, NO_SENSE };   // why the board cannot close a flap: its drive's answers
 
 inline bool reached(uint32_t now, uint32_t at) { return (int32_t)(now - at) >= 0; }
 inline uint32_t later(uint32_t a, uint32_t b) { return (int32_t)(a - b) >= 0 ? a : b; }
@@ -87,13 +91,15 @@ class Flap {
           goSend_ = false;
           return ASK;
         }
-        return SEND;
+        return now - answerMs < LISTEN_FIRST_MS ? NOTHING : SEND;
       } else {
         return NOTHING;
       }
     }
     if (reached(now, nextAsk_)) return ASK;
-    if (state == OPEN && counting(cfg) && reached(now, due(cfg)) && !pressPending_) return ASK;
+    // The time is up. A drive that is silent or makes no sense is asked at
+    // nextAsk_ only, or the questions would never pause.
+    if (state == OPEN && counting(cfg) && reached(now, due(cfg)) && !pressPending_ && !silent_ && !odd_) return ASK;
     return NOTHING;
   }
 
@@ -115,6 +121,7 @@ class Flap {
     bool pressed = pressPending_;
     pressPending_ = false;
     nextAsk_ = now + ASK_EVERY_MS;
+    forgetOld(now);
     if (p == blum::SILENT) return onSilence(now, out);
     if (silent_ >= SILENT_AFTER) out.event(K_ANSWERS, rawByte);
     silent_ = 0;
@@ -142,12 +149,12 @@ class Flap {
       sinceMs = countFrom_;
       out.event(K_OPENED, found ? 1 : 0);
     }
-    if (now - countFrom_ > 86400000UL) countFrom_ = now - 86400000UL;   // open for days: keeps clear of millis() starting over
     if (p == blum::ODD) {
+      if (odd_ >= ODD_AFTER) forced_ = false;
       if (state == WARNING) hold(now);
       if (state == SENT && ++checks_ >= 3) block(now, rawByte, out);
       if (state == SENT) nextAsk_ = now + CHECK_AGAIN_MS;
-      else if (odd_ < 5) nextAsk_ = now + ASK_SOON_MS;
+      else if (odd_ < ODD_AFTER) nextAsk_ = now + ASK_SOON_MS;
       return;
     }
     if (state == WARNING) {
@@ -169,7 +176,9 @@ class Flap {
   }
 
   void onSent(uint32_t now, Outcome o, Sink& out) {
-    goSend_ = forced_ = false;
+    goSend_ = false;
+    if (o == CALLED_OFF) return;   // keepOpen() follows
+    forced_ = false;
     if (o == NOT_SENT) {
       out.event(K_NOT_SENT, 0);
       if (++tries_ >= MAX_TRIES) block(now, raw, out);
@@ -184,11 +193,14 @@ class Flap {
     nextAsk_ = now + CHECK_MS;
   }
 
-  // The button: the whole time again. False if there is nothing to put off.
+  // The button: the whole time again. False if there is nothing to put off; it
+  // still counts for a flap that turns out to be open.
   bool keepOpen(uint32_t now, Sink& out) {
+    countFrom_ = now;
+    if (pressPending_) pressMs_ = now;
     if (state != OPEN && state != WARNING) return false;
     enter(OPEN, now);
-    countFrom_ = notBefore_ = now;
+    notBefore_ = now;
     forced_ = goSend_ = false;
     nextAsk_ = now + ASK_EVERY_MS;
     out.event(K_KEPT_OPEN, 0);
@@ -210,12 +222,18 @@ class Flap {
   // The settings changed: an open flap gets the whole time again, so that a new
   // setting never closes it at once.
   void recount(uint32_t now) {
-    if (state == OPEN || state == WARNING) countFrom_ = now;
+    countFrom_ = now;
+    if (pressPending_) pressMs_ = now;
+    forced_ = false;
     if (state == WARNING) hold(now);
   }
 
   // Ask later: the module is busy with something else.
   void postpone(uint32_t now, uint32_t ms) { nextAsk_ = later(nextAsk_, now + ms); }
+
+  // Whether the drive's answers are of any use. Reported at the same moment as
+  // the events "silent" and "odd".
+  Trouble trouble() const { return silent_ >= SILENT_AFTER ? NO_ANSWER : (odd_ >= ODD_AFTER ? NO_SENSE : FINE); }
 
   bool counting(const Settings& cfg) const { return cfg.autoClose || forced_; }
   uint32_t due(const Settings& cfg) const {
@@ -249,15 +267,30 @@ class Flap {
     out.event(K_BLOCKED, value);
   }
   void onSilence(uint32_t now, Sink& out) {
-    if (silent_ < 200) silent_++;
-    if (silent_ == SILENT_AFTER) out.event(K_SILENT, 0);
+    if (silent_ < 200 && ++silent_ == SILENT_AFTER) out.event(K_SILENT, 0);
+    if (silent_ >= SILENT_AFTER) forced_ = false;   // "close now" does not wait for hours
     if (state == WARNING) hold(now);   // no answer, no send
     if (state == SENT) {
-      if (++checks_ < 4) nextAsk_ = now + CHECK_AGAIN_MS;
-      else hold(now);
+      if (checks_ < 4 && ++checks_ < 4) nextAsk_ = now + CHECK_AGAIN_MS;
+      else if (!acked_) {   // one that did arrive is not sent again: asked every minute what came of it
+        if (++tries_ >= MAX_TRIES) block(now, raw, out);
+        else hold(now);
+      }
     } else if (silent_ < SILENT_AFTER) {
       nextAsk_ = now + ASK_SOON_MS;
     }
+  }
+  // millis() starts over after 49.7 days, and a moment more than half of that
+  // ago looks like one to come. What is long past is moved up in time.
+  void forgetOld(uint32_t now) {
+    if (reached(now, notBefore_)) notBefore_ = now;
+    if (now - countFrom_ > DAY_MS) countFrom_ = now - DAY_MS;
+    if (now - sinceMs > 40 * DAY_MS) sinceMs = now - 40 * DAY_MS;
+    if (now - answerMs > 40 * DAY_MS) answerMs = now - 40 * DAY_MS;
+    int n = 0;
+    for (int i = 0; i < nMoves_; i++)
+      if (now - moveMs_[i] < BLUM_WINDOW_MS) moveMs_[n++] = moveMs_[i];
+    nMoves_ = n;
   }
   void note(uint32_t now) {
     if (nMoves_ == MAX) {

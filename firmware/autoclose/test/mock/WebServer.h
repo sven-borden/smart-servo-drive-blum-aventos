@@ -1,6 +1,7 @@
 #pragma once
 #include "Arduino.h"
 #include "LittleFS.h"
+#include "NetworkClientSecure.h"
 enum HTTPMethod { HTTP_GET, HTTP_POST };
 class WebServer {
  public:
@@ -10,14 +11,9 @@ class WebServer {
   void begin() {}
   void handleClient() {}
   void send(int code, const char*, const String& body) { code_ = code; body_ = body.c_str(); }
-  size_t streamFile(File& f, const char*) {
-    code_ = 200;
-    body_.clear();
-    uint8_t b[256];
-    int n;
-    while ((n = f.read(b, sizeof b)) > 0) body_.append((const char*)b, (size_t)n);
-    return body_.size();
-  }
+  void setContentLength(size_t) {}
+  NetworkClient& client() { client_.to = &body_; return client_; }
+  String hostHeader() const { return String(host); }
   String arg(const char* n) { return args_.count(n) ? String(args_[n]) : String(); }
   bool hasArg(const char* n) { return args_.count(n) > 0; }
   String header(const char* n) {
@@ -35,11 +31,13 @@ class WebServer {
     return body_;
   }
   int code() const { return code_; }
+  std::string host = "flaps.local";   // what the browser was told to open
 
  private:
   std::map<std::pair<HTTPMethod, std::string>, std::function<void()>> routes_;
   std::map<std::string, std::string> args_, headers_;
   std::vector<std::string> kept_;
   std::string body_;
+  NetworkClient client_;
   int code_ = 0;
 };

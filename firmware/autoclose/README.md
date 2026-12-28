@@ -19,11 +19,15 @@ optional: they add settings from anywhere and a history.
 
 The recorded press is a toggle: sent to a closed flap it would open it. So:
 
-- nothing is sent without an "open" answer less than 1.5 s old;
+- nothing is sent without an "open" answer less than 1.5 s old, and the board
+  listens to the switch for a quarter of a second between the answer and the
+  press, in case someone was faster;
 - the message that moves the flap is sent once. The radio chip's own
   retransmissions carry the same packet number, which the receiver counts as one;
 - a press that was acknowledged but did not close the flap is not repeated:
   something is in the way. The light stays amber until someone presses the switch;
+- a drive that stops answering, or answers neither open nor closed, is asked once
+  a minute, and nothing is sent. The light stays amber and the page says why;
 - a press that never reached the drive is tried again after a minute, with a new
   warning, three times at most;
 - the board stays one move under Blum's limit of 10 in 10 minutes.
@@ -34,17 +38,18 @@ The drive's own collision detection stays in charge of the movement.
 
 | Press BOOT, or the added button | |
 | --- | --- |
-| short | keep the flap open: the whole time starts again |
+| short | keep the flap open: the whole time starts again. Counts up to the last moment before the press goes out |
 | 3 s | open the board's own Wi-Fi for 10 minutes |
 
 | Light | |
 | --- | --- |
 | amber, fast | a flap closes in a moment |
-| amber, steady | a flap did not close: close it with its switch |
+| amber, steady | a flap did not close, or a drive does not answer: the page says which |
 | blue, a blip every 5 s | a flap is open, the time runs |
 | green, a blip every 5 s | all closed |
 | white, slow | adding a flap: press its switch |
 | red, slow | the radio module does not answer |
+| dark | just started, the drives have not been asked yet |
 
 ## Added parts
 
@@ -68,7 +73,13 @@ switched on in the settings.
 
 It shows each flap, changes the settings, adds a flap, and joins the home Wi-Fi
 and the website. Anyone on the same network can open it; it has no password of
-its own.
+its own. It answers only to its address and to the names a home network gives it
+(`flaps`, `flaps.local`, `flaps.home` and the like), so that another website
+cannot reach it through a browser.
+
+"Watch for 30 s", under "More", asks the drive about three times a second and
+shows each new position byte with its time. It is there for the cabinet: move the
+flap meanwhile, by its switch and by hand, and stop it halfway.
 
 Set the router's 2.4 GHz channel to 6 or 13 if you can. Blum's radio uses 2404
 and 2452 MHz, which Wi-Fi channels 1 and 7 to 11 overlap. The page says which
@@ -85,7 +96,8 @@ channel the router is on.
 Each flap needs its own recording, because each drive has its own address. The
 switches of the first two flaps are listened to all the time, which is as many
 as the chip can tell apart by whole address. A third to sixth flap is found open
-by the question every minute, so it may close up to a minute later than set.
+by the question every minute, so it may close up to a minute later than set; its
+switch is listened to while its warning runs and while it closes.
 
 ## Files
 
@@ -99,8 +111,9 @@ by the question every minute, so it may close up to a minute later than set.
 | `esb.h` | the frame decoder, a copy of `../nrf24_check/esb.h` |
 
 `test/run.sh` runs the rules and then the whole sketch against simulated flaps on
-a computer: 24 situations, among them a lost acknowledgement, an obstacle, a
-drive out of reach, a power cut and a website that is down.
+a computer: 37 situations, among them a lost acknowledgement, an obstacle, a
+drive out of reach, a tap at the last moment, a power cut and a website that is
+down.
 
 ## Building
 
@@ -135,13 +148,18 @@ end
 
 `rev` is the number of the website's settings. The board takes them when the
 number is not the one it has, unless something was changed on the board since
-(`dirty` 1): then the website takes the board's. `ack` is the last event stored.
+(`dirty` 1): then the website takes the board's. `boot` and `edit` say which
+change that was, so a message repeated because its answer got lost does not undo
+what was changed on the website meanwhile. `ack` is the last event stored.
 There is no line that moves a flap: the website cannot do that.
 
 ## Not known yet
 
 - What the drive answers while the flap moves or stands halfway. Any value other
-  than open or closed is logged as `odd` and never leads to a press.
+  than open or closed is logged as `odd` and never leads to a press. But if it
+  says "open" until a flap has closed, then a flap that someone closes by hand
+  during the warning gets the board's press too, and opens again. "Watch for 30 s"
+  at the cabinet will tell.
 - Whether asking every minute for weeks bothers the drive.
 - How often a press is lost over a day at the board's final place.
 

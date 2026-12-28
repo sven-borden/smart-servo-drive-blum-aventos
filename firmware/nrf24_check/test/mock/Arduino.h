@@ -42,8 +42,12 @@ inline void digitalWrite(uint8_t pin, uint8_t level) {
 }
 namespace sim {
 extern bool bootDown;   // the BOOT button is held
+inline uint64_t tapFromUs = 0, tapToUs = 0;   // or pressed at a given moment, whatever the sketch is doing then
 }
-inline int digitalRead(uint8_t pin) { return pin == BOOT_PIN ? (sim::bootDown ? LOW : HIGH) : sim::pinLevel[pin & 63]; }
+inline int digitalRead(uint8_t pin) {
+  if (pin != BOOT_PIN) return sim::pinLevel[pin & 63];
+  return sim::bootDown || (sim::nowUs >= sim::tapFromUs && sim::nowUs < sim::tapToUs) ? LOW : HIGH;
+}
 
 class String {
  public:
@@ -126,6 +130,7 @@ class SerialPort : public Print {
   using Print::write;
   size_t write(uint8_t c) override { sim::serialOut += (char)c; return 1; }
   void begin(unsigned long) {}
+  size_t setTxBufferSize(size_t n) { return n; }
   void setTxTimeoutMs(uint32_t) {}
   explicit operator bool() const { return true; }
   int available() { return (int)sim::serialIn.size(); }
