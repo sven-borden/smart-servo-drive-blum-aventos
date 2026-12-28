@@ -22,13 +22,16 @@ export function cookieOpens(value: string | undefined, hash: string, now = Date.
 }
 
 // 10 wrong passphrases in 15 minutes per address. 600 from everywhere: high,
-// because at that number the owner is locked out too.
+// because at that number the owner is locked out too. An address of the home
+// network is most often a proxy that does not say who is behind it, as at
+// borden.ch: there everybody shares one count, so it is 100.
 const WINDOW = 15 * 60_000;
+const HOME = /^(?:10|127|192\.168|172\.(?:1[6-9]|2\d|3[01]))\./;
 export class Limiter {
   #wrong: { from: string; at: number }[] = [];
   blocked(from: string, now = Date.now()): boolean {
     this.#wrong = this.#wrong.filter((w) => now - w.at < WINDOW);
-    return this.#wrong.length >= 600 || this.#wrong.filter((w) => w.from === from).length >= 10;
+    return this.#wrong.length >= 600 || this.#wrong.filter((w) => w.from === from).length >= (HOME.test(from) ? 100 : 10);
   }
   wrong(from: string, now = Date.now()): void {
     this.#wrong.push({ from, at: now });

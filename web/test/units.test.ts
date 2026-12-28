@@ -38,6 +38,13 @@ test("wrong passphrases are counted per address and altogether", () => {
   for (let i = 0; i < 490; i++) limiter.wrong(`x${i}`, 0);
   assert.ok(limiter.blocked("b", 1));
   assert.ok(!limiter.blocked("a", 16 * 60_000));
+  const proxied = new Limiter();
+  for (let i = 0; i < 99; i++) proxied.wrong("192.168.1.50", 0);
+  assert.ok(!proxied.blocked("192.168.1.50", 1), "one stranger behind the same proxy does not lock the household out");
+  proxied.wrong("192.168.1.50", 0);
+  assert.ok(proxied.blocked("192.168.1.50", 1) && !proxied.blocked("192.168.1.51", 1));
+  for (let i = 0; i < 10; i++) proxied.wrong("172.32.0.1", 0);
+  assert.ok(proxied.blocked("172.32.0.1", 1), "no address of a home network");
   assert.equal(visitor(new Headers({ "x-forwarded-for": "1.1.1.1, 2.2.2.2" }), "3.3.3.3"), "2.2.2.2");
   assert.equal(visitor(new Headers(), "3.3.3.3"), "3.3.3.3");
   assert.equal(visitor(new Headers(), "::ffff:3.3.3.3"), "3.3.3.3");
