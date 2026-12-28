@@ -1,0 +1,47 @@
+---
+import "../styles/site.css";
+import sans from "../styles/fonts/source-sans-3-latin-wght-normal.woff2?url";
+import serif from "../styles/fonts/source-serif-4-latin-opsz-500-normal.woff2?url";
+
+interface Props {
+  title: string;
+  menu?: boolean;
+}
+const { title, menu = true } = Astro.props;
+const links = [
+  { href: "/", text: "Flaps" },
+  { href: "/history", text: "History" },
+  { href: "/board", text: "Board" },
+];
+---
+
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title === "Flaps" ? title : `${title} · Flaps`}</title>
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="preload" href={serif} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={sans} as="font" type="font/woff2" crossorigin />
+    <script is:inline src="/theme.js"></script>
+  </head>
+  <body>
+    {
+      menu && (
+        <header class="top">
+          <nav aria-label="Pages">
+            {links.map((link) => (
+              <a href={link.href} aria-current={Astro.url.pathname === link.href ? "page" : undefined}>
+                {link.text}
+              </a>
+            ))}
+          </nav>
+        </header>
+      )
+    }
+    <main>
+      <slot />
+    </main>
+  </body>
+</html>

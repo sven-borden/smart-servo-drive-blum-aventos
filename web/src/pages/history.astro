@@ -1,0 +1,64 @@
+---
+import Page from "../layouts/Page.astro";
+import { history, lastMonth, PAGE } from "../lib/store.ts";
+import { day, happened, time } from "../lib/words.ts";
+
+const asked = Number(Astro.url.searchParams.get("page") ?? 0);
+const page = Number.isInteger(asked) && asked > 0 && asked < 100_000 ? asked : 0;
+const [rows, month] = await Promise.all([history(page), lastMonth()]);
+const older = rows.length > PAGE;
+const days = Map.groupBy(rows.slice(0, PAGE), (e) => day(e.at));
+---
+
+<Page title="History">
+  <h1 class="h2">History<span class="bc-point"></span></h1>
+  <div data-live="history">
+    <dl class="bc-stats">
+      <div class="bc-stat"><dt class="bc-stat__label">Opened, last 30 days</dt><dd class="bc-stat__value">{month.opened}</dd></div>
+      <div class="bc-stat"><dt class="bc-stat__label">Closed by the board</dt><dd class="bc-stat__value">{month.autoclosed}</dd></div>
+      <div class="bc-stat"><dt class="bc-stat__label">Did not close</dt><dd class="bc-stat__value">{month.blocked}</dd></div>
+    </dl>
+  </div>
+  {rows.length === 0 && <p class="muted">Nothing yet. What the board does shows here a few seconds later.</p>}
+  {
+    [...days].map(([name, events]) => (
+      <section aria-label={name}>
+        <h2 class="h4">{name}</h2>
+        <table class="bc-table log">
+          <thead>
+            <tr>
+              <th scope="col">Time</th>
+              <th scope="col">Flap</th>
+              <th scope="col">What happened</th>
+            </tr>
+          </thead>
+          <tbody>
+            {events.map((e) => (
+              <tr>
+                <td class="when">{time(e.at)}</td>
+                <td>{e.flap ?? e.board}</td>
+                <td>{happened(e)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+    ))
+  }
+  {
+    (page > 0 || older) && (
+      <nav class="row" aria-label="Older and newer">
+        {page > 0 && (
+          <a class="bc-btn bc-btn--secondary" href={page === 1 ? "/history" : `/history?page=${page - 1}`}>
+            Newer
+          </a>
+        )}
+        {older && (
+          <a class="bc-btn bc-btn--secondary" href={`/history?page=${page + 1}`}>
+            Older
+          </a>
+        )}
+      </nav>
+    )
+  }
+</Page>

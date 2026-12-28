@@ -1,0 +1,44 @@
+---
+import Page from "../layouts/Page.astro";
+import { COOKIE, COOKIE_SECONDS, cookieValue, Limiter, nextPath, visitor } from "../lib/gate.ts";
+import { isPassphrase } from "../lib/passphrase.mjs";
+
+const limiter = ((globalThis as { flapsLimiter?: Limiter }).flapsLimiter ??= new Limiter());
+const hash = process.env["FLAPS_GATE_PASSPHRASE_HASH"];
+const next = nextPath(Astro.url.searchParams.get("next"));
+let error = hash ? "" : "FLAPS_GATE_PASSPHRASE_HASH is not set on the server.";
+
+if (hash && Astro.request.method === "POST") {
+  const from = visitor(Astro.request.headers, Astro.clientAddress);
+  const given = String((await Astro.request.formData()).get("passphrase") ?? "").slice(0, 200);
+  if (limiter.blocked(from)) {
+    Astro.response.status = 429;
+    error = "Too many tries. Wait 15 minutes.";
+  } else if (isPassphrase(given, hash)) {
+    Astro.cookies.set(COOKIE, cookieValue(hash), {
+      httpOnly: true,
+      maxAge: COOKIE_SECONDS,
+      path: "/",
+      sameSite: "lax",
+      secure: Astro.request.headers.get("x-forwarded-proto") === "https", // set by the proxy
+    });
+    return Astro.redirect(next, 303);
+  } else {
+    limiter.wrong(from);
+    Astro.response.status = 401;
+    error = "That is not the passphrase.";
+  }
+}
+---
+
+<Page title="Enter" menu={false}>
+  <h1 class="h2">Flaps<span class="bc-point"></span></h1>
+  <form class="panel panel--narrow" method="post">
+    <div class="bc-field">
+      <label class="bc-field__label" for="passphrase">Passphrase</label>
+      <input class="bc-input" id="passphrase" name="passphrase" type="password" autocomplete="current-password" required autofocus aria-invalid={error ? "true" : undefined} aria-describedby={error ? "error" : undefined} />
+      {error && <p class="bc-field__error" id="error" role="alert">{error}</p>}
+    </div>
+    <div><button class="bc-btn bc-btn--primary">Open</button></div>
+  </form>
+</Page>

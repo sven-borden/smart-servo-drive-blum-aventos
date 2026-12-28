@@ -71,7 +71,7 @@ and the website. Anyone on the same network can open it; it has no password of
 its own.
 
 Set the router's 2.4 GHz channel to 6 or 13 if you can. Blum's radio uses 2404
-and 2452 MHz, which Wi-Fi channels 1 and 8 to 11 overlap. The page says which
+and 2452 MHz, which Wi-Fi channels 1 and 7 to 11 overlap. The page says which
 channel the router is on.
 
 ## Adding a flap

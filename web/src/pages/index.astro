@@ -1,0 +1,145 @@
+---
+import Page from "../layouts/Page.astro";
+import { boards, flaps, setBoard, setFlap } from "../lib/store.ts";
+import { boardName, DELAY, WARN } from "../lib/sync.ts";
+import { ago, detail, silent, STATE } from "../lib/words.ts";
+
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  const board = Number(form.get("board"));
+  if (form.has("flap")) {
+    const id = String(form.get("flap"));
+    const delay = Math.round(Number(form.get("minutes")) * 60);
+    const name = boardName(String(form.get("name") ?? "")) || "Flap";
+    if (Number.isInteger(board) && delay >= DELAY.min && delay <= DELAY.max) await setFlap(board, id, name, form.has("auto"), delay);
+  } else {
+    const warn = Math.round(Number(form.get("warn")));
+    if (Number.isInteger(board) && warn >= WARN.min && warn <= WARN.max) await setBoard(board, form.has("buzzer"), warn);
+  }
+  return Astro.redirect("/", 303);
+}
+
+const now = new Date();
+const [allBoards, allFlaps] = await Promise.all([boards(), flaps()]);
+---
+
+<Page title="Flaps">
+  <h1 class="h2">Flaps<span class="bc-point"></span></h1>
+  {
+    allBoards.length === 0 && (
+      <section class="panel">
+        <h2 class="h4">No board yet</h2>
+        <p>The board closes the flaps on its own. Connect it here to change its settings from anywhere and to keep a history.</p>
+        <div>
+          <a class="bc-btn bc-btn--primary" href="/board">
+            Connect the board
+          </a>
+        </div>
+      </section>
+    )
+  }
+  {
+    allBoards.map((board) => {
+      const own = allFlaps.filter((flap) => flap.board_id === board.id);
+      const lost = silent(board, now);
+      return (
+        <>
+          {allBoards.length > 1 && <h2 class="h3">{board.name}</h2>}
+          <div data-live={`board-${board.id}`}>
+            {!board.last_seen ? (
+              <div class="bc-alert" role="status">
+                <p class="bc-alert__title">The board has not called yet</p>
+                <p class="bc-alert__text">
+                  Give it this site’s address and its key: <a href="/board">Board</a>.
+                </p>
+              </div>
+            ) : lost ? (
+              <div class="bc-alert bc-alert--warning" role="status">
+                <p class="bc-alert__title">No news from the board for {ago(board.last_seen, now)}</p>
+                <p class="bc-alert__text">What follows is the last it said. It goes on closing the flaps without this site. If it has power, check the home Wi-Fi.</p>
+              </div>
+            ) : !board.module_ok ? (
+              <div class="bc-alert bc-alert--danger" role="alert">
+                <p class="bc-alert__title">The radio module does not answer</p>
+                <p class="bc-alert__text">The board cannot close anything. Unplug it, plug it in again, and check the module’s wires.</p>
+              </div>
+            ) : board.rev !== board.board_rev ? (
+              <p class="muted">The board takes the new settings within 30 s.</p>
+            ) : (
+              <p class="muted">The board has these settings. Last news {ago(board.last_seen, now)} ago.</p>
+            )}
+          </div>
+          {own.map((flap) => {
+            const state = STATE[flap.state];
+            const id = `${board.id}-${flap.id}`;
+            return (
+              <section class="panel" aria-labelledby={`name-${id}`}>
+                <div class="head">
+                  <h2 class="h4" id={`name-${id}`}>
+                    {flap.name}
+                  </h2>
+                  <span data-live={`state-${id}`}>
+                    <span class={`bc-status bc-status--${lost ? "info" : state.kind}`}>{lost ? `Last seen: ${state.word.toLowerCase()}` : state.word}</span>
+                  </span>
+                </div>
+                <p class="muted" data-live={`detail-${id}`}>
+                  {lost ? "" : detail(flap, now)}
+                </p>
+                <form class="settings" method="post">
+                  <input type="hidden" name="board" value={board.id} />
+                  <input type="hidden" name="flap" value={flap.id} />
+                  <label class="bc-check wide">
+                    <input type="checkbox" name="auto" checked={flap.auto_close} />
+                    Close it by itself
+                  </label>
+                  <div class="bc-field">
+                    <label class="bc-field__label" for={`n-${id}`}>
+                      Name
+                    </label>
+                    <input class="bc-input" id={`n-${id}`} name="name" value={flap.name} maxlength="23" required />
+                  </div>
+                  <div class="bc-field">
+                    <label class="bc-field__label" for={`d-${id}`}>
+                      After, in minutes
+                    </label>
+                    <input class="bc-input" id={`d-${id}`} name="minutes" type="number" min={DELAY.min / 60} max={DELAY.max / 60} step="any" value={Math.round((flap.delay_s / 60) * 100) / 100} required />
+                  </div>
+                  <div class="wide">
+                    <button class="bc-btn bc-btn--secondary">Save</button>
+                  </div>
+                </form>
+              </section>
+            );
+          })}
+          {board.rev > 0 && (
+            <section class="panel" aria-labelledby={`warning-${board.id}`}>
+              <h2 class="h4" id={`warning-${board.id}`}>
+                Warning before a flap closes
+              </h2>
+              <p class="muted">The board’s light blinks. Its button keeps the flap open for the whole time again.</p>
+              <form class="settings" method="post">
+                <input type="hidden" name="board" value={board.id} />
+                <label class="bc-check wide">
+                  <input type="checkbox" name="buzzer" checked={board.buzzer} />
+                  Sound the buzzer too, once it is fitted
+                </label>
+                <div class="bc-field">
+                  <label class="bc-field__label" for={`w-${board.id}`}>
+                    Length, in seconds
+                  </label>
+                  <input class="bc-input" id={`w-${board.id}`} name="warn" type="number" min={WARN.min} max={WARN.max} value={board.warn_s} required />
+                </div>
+                <div class="wide">
+                  <button class="bc-btn bc-btn--secondary">Save</button>
+                </div>
+              </form>
+            </section>
+          )}
+        </>
+      );
+    })
+  }
+  <script>
+    import "../scripts/live.ts";
+  </script>
+</Page>

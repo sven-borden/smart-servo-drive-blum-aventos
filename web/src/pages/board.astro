@@ -1,0 +1,118 @@
+---
+import Page from "../layouts/Page.astro";
+import { addBoard, boards, newKey, removeBoard } from "../lib/store.ts";
+import { ago, clashes, silent } from "../lib/words.ts";
+
+let key: string | undefined;
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  const board = Number(form.get("board"));
+  const act = form.get("act");
+  if (act === "add") key = await addBoard(String(form.get("name") ?? "").trim().slice(0, 40) || "Kitchen");
+  else if (act === "key" && Number.isInteger(board)) key = await newKey(board);
+  else if (act === "remove" && form.has("sure") && Number.isInteger(board)) await removeBoard(board);
+  if (!key) return Astro.redirect("/board", 303);
+}
+const now = new Date();
+const all = await boards();
+// Behind Coolify's proxy the server itself is reached over http.
+const address = `${Astro.request.headers.get("x-forwarded-proto") ?? Astro.url.protocol.replace(":", "")}://${Astro.request.headers.get("host")}`;
+---
+
+<Page title="Board">
+  <h1 class="h2">Board<span class="bc-point"></span></h1>
+  {
+    key && (
+      <section class="panel">
+        <h2 class="h4">The board’s key</h2>
+        <p>It is shown this once. Copy it now.</p>
+        <p class="key">{key}</p>
+        <ol class="steps">
+          <li>
+            Open the board’s own page: <a href="http://flaps.local">http://flaps.local</a> on the home Wi-Fi, or http://192.168.4.1 on the board’s Wi-Fi.
+          </li>
+          <li>
+            Under Connections, Website, enter the address <strong>{address}</strong> and this key.
+          </li>
+          <li>Save. The flaps show here a few seconds later, with the settings the board has.</li>
+        </ol>
+      </section>
+    )
+  }
+  {
+    all.map((board) => (
+      <section class="panel">
+        <div class="head">
+          <h2 class="h4">{board.name}</h2>
+          <span class={`bc-status bc-status--${silent(board, now) ? "warning" : board.module_ok ? "success" : "danger"}`}>
+            {!board.last_seen ? "Has not called yet" : silent(board, now) ? "Silent" : board.module_ok ? "Running" : "Radio module missing"}
+          </span>
+        </div>
+        {board.last_seen && (
+          <dl class="facts">
+            <dt>Last news</dt>
+            <dd>{ago(board.last_seen, now)} ago</dd>
+            <dt>Running for</dt>
+            <dd>{board.started_at && ago(board.started_at, board.last_seen)}</dd>
+            <dt>Wi-Fi</dt>
+            <dd>
+              {board.wifi_dbm} dBm, channel {board.wifi_channel}.
+              {board.wifi_channel && clashes(board.wifi_channel) ? " This channel overlaps Blum’s radio: choose 6 or 13 on the router." : " Clear of Blum’s radio."}
+            </dd>
+            <dt>Radio module</dt>
+            <dd>
+              {board.module_ok ? "Answers" : "Does not answer"}. {board.module_faults} faults since the start.
+            </dd>
+            <dt>Firmware</dt>
+            <dd>{board.firmware}</dd>
+          </dl>
+        )}
+        <details>
+          <summary>New key, or remove</summary>
+          <form class="settings" method="post">
+            <input type="hidden" name="board" value={board.id} />
+            <p class="muted wide">A new key stops the old one at once: the board needs it before it can call again.</p>
+            <div class="wide">
+              <button class="bc-btn bc-btn--secondary" name="act" value="key">
+                Make a new key
+              </button>
+            </div>
+          </form>
+          <form class="settings" method="post">
+            <input type="hidden" name="board" value={board.id} />
+            <label class="bc-check wide">
+              <input type="checkbox" name="sure" required />
+              Delete this board, its flaps and their history from the site
+            </label>
+            <p class="muted wide">The board itself goes on closing the flaps.</p>
+            <div class="wide">
+              <button class="bc-btn bc-btn--secondary" name="act" value="remove">
+                Remove
+              </button>
+            </div>
+          </form>
+        </details>
+      </section>
+    ))
+  }
+  {
+    !key && (
+      <section class="panel">
+        <h2 class="h4">{all.length ? "Connect another board" : "Connect the board"}</h2>
+        <form class="settings" method="post">
+          <div class="bc-field wide">
+            <label class="bc-field__label" for="name">
+              Where it is
+            </label>
+            <input class="bc-input" id="name" name="name" maxlength="40" placeholder="Kitchen" required />
+          </div>
+          <div class="wide">
+            <button class={`bc-btn bc-btn--${all.length ? "secondary" : "primary"}`} name="act" value="add">
+              Make its key
+            </button>
+          </div>
+        </form>
+      </section>
+    )
+  }
+</Page>
