@@ -1,0 +1,38 @@
+# Local development:
+#   docker compose up -d db              Postgres only, `pnpm dev` beside it
+#   docker compose --profile app up -d   Postgres and the production image
+# The credentials are for development, and the port is open to this computer only.
+name: flaps
+
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: flaps
+      POSTGRES_PASSWORD: flaps
+      POSTGRES_DB: flaps
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U flaps -d flaps"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    profiles: ["app"]
+    build: .
+    environment:
+      DATABASE_URL: postgresql://flaps:flaps@db:5432/flaps
+      FLAPS_GATE_PASSPHRASE_HASH: ${FLAPS_GATE_PASSPHRASE_HASH:-}
+    ports:
+      - "127.0.0.1:${APP_PORT:-3000}:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db-data:

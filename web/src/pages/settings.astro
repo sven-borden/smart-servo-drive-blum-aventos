@@ -1,0 +1,208 @@
+---
+import Kitchen from "../components/Kitchen.astro";
+import Wordmark from "../components/Wordmark.astro";
+import Page from "../layouts/Page.astro";
+import { boards, type Flap, flaps, moveFlap, setFlap, setWarning, setWidth } from "../lib/store.ts";
+import { boardName, WARN } from "../lib/sync.ts";
+import { phones, pushKey, removePhone } from "../lib/tell.ts";
+import { ago, day, silent } from "../lib/words.ts";
+
+const WIDTHS = [30, 40, 45, 50, 55, 60, 70, 80, 90, 100, 110, 120];
+
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  const board = Number(form.get("board"));
+  const id = String(form.get("flap") ?? "");
+  const act = form.get("act");
+  // The page may have been open since yesterday: only what was changed on it counts.
+  const was = new URLSearchParams(String(form.get("was") ?? ""));
+  const changed = (field: string) => !form.has("was") || form.get(field) !== was.get(field);
+  if (act === "phone" && Number.isInteger(Number(form.get("phone")))) await removePhone(Number(form.get("phone")));
+  else if (!Number.isInteger(board)) return Astro.redirect("/settings", 303);
+  else if (act === "left") await moveFlap(board, id, -1);
+  else if (act === "right") await moveFlap(board, id, 1);
+  else if (act === "flap") {
+    if (changed("name")) await setFlap(board, id, { name: boardName(String(form.get("name") ?? "")) || "Flap" });
+    const width = Number(form.get("width"));
+    if (changed("width") && WIDTHS.includes(width)) await setWidth(board, id, width);
+  } else if (act === "warning") {
+    const warn = Math.round(Number(form.get("warn")));
+    if (changed("warn") && warn >= WARN.min && warn <= WARN.max) await setWarning(board, warn);
+  }
+  return Astro.redirect("/settings", 303);
+}
+
+/** The fields as the page shows them, to be sent back with the form. */
+const fields = (values: Record<string, string>) => new URLSearchParams(values).toString();
+
+const now = new Date();
+const [allBoards, allFlaps, allPhones, { publicKey }] = await Promise.all([boards(), flaps(), phones(), pushKey()]);
+const of = (board: number): Flap[] => allFlaps.filter((flap) => flap.board_id === board);
+---
+
+<Page title="Settings">
+  <h1 class="h2 bc-point">Settings</h1>
+  {
+    allBoards.map((board) => {
+      const own = of(board.id);
+      return (
+        <>
+          {own.length > 0 && (
+            <section class="panel" aria-labelledby={`cabinets-${board.id}`} id="cabinets">
+              <div>
+                <h2 class="h4" id={`cabinets-${board.id}`}>
+                  {allBoards.length > 1 ? `Cabinets, ${board.name}` : "Cabinets"}
+                </h2>
+                <p class="muted">In the order they hang, from left to right. The width is only for the drawing.</p>
+              </div>
+              <Kitchen flaps={own} silent={silent(board, now)} />
+              {own.map((flap, i) => {
+                const id = `${board.id}-${flap.id}`;
+                return (
+                  <form class="settings cabinet" method="post" autocomplete="off">
+                    <input type="hidden" name="board" value={board.id} />
+                    <input type="hidden" name="flap" value={flap.id} />
+                    <input type="hidden" name="was" value={fields({ name: flap.name, width: String(flap.width) })} />
+                    <div class="bc-field">
+                      <label class="bc-field__label" for={`n-${id}`}>
+                        Name
+                      </label>
+                      <input class="bc-input" id={`n-${id}`} name="name" value={flap.name} maxlength="23" required />
+                    </div>
+                    <div class="bc-field">
+                      <label class="bc-field__label" for={`w-${id}`}>
+                        Width
+                      </label>
+                      <select class="bc-select" id={`w-${id}`} name="width">
+                        {WIDTHS.map((width) => (
+                          <option value={width} selected={width === flap.width}>
+                            {width} cm
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div class="row wide">
+                      <button class="bc-btn bc-btn--secondary" name="act" value="flap">
+                        Save
+                      </button>
+                      {i > 0 && (
+                        <button class="bc-btn bc-btn--text" name="act" value="left" formnovalidate aria-label={`Move ${flap.name} to the left`}>
+                          Move left
+                        </button>
+                      )}
+                      {i < own.length - 1 && (
+                        <button class="bc-btn bc-btn--text" name="act" value="right" formnovalidate aria-label={`Move ${flap.name} to the right`}>
+                          Move right
+                        </button>
+                      )}
+                    </div>
+                  </form>
+                );
+              })}
+            </section>
+          )}
+          {board.rev > 0 && (
+            <section class="panel" aria-labelledby={`warning-${board.id}`}>
+              <div>
+                <h2 class="h4" id={`warning-${board.id}`}>
+                  {allBoards.length > 1 ? `Warning, ${board.name}` : "Warning before a flap closes"}
+                </h2>
+                <p class="muted">The board’s light blinks. Its button keeps the flap open for the whole time again.</p>
+              </div>
+              <form class="settings" method="post" autocomplete="off">
+                <input type="hidden" name="board" value={board.id} />
+                <input type="hidden" name="was" value={fields({ warn: String(board.warn_s) })} />
+                <div class="bc-field wide short">
+                  <label class="bc-field__label" for={`l-${board.id}`}>
+                    Length, in seconds
+                  </label>
+                  <input class="bc-input" id={`l-${board.id}`} name="warn" type="number" inputmode="numeric" min={WARN.min} max={WARN.max} value={board.warn_s} required />
+                </div>
+                <div class="wide">
+                  <button class="bc-btn bc-btn--secondary" name="act" value="warning">
+                    Save
+                  </button>
+                </div>
+              </form>
+            </section>
+          )}
+        </>
+      );
+    })
+  }
+
+  <section class="panel" aria-labelledby="messages" id="phone" data-key={publicKey}>
+    <div>
+      <h2 class="h4" id="messages">Messages on this device</h2>
+      <p class="muted">When a flap did not close, or when the board has been silent for 10 minutes. Nothing else.</p>
+    </div>
+    <noscript><p>Messages need JavaScript.</p></noscript>
+    <p data-when="ios" hidden>On an iPhone or iPad the site must be on the Home Screen first. See “Like an app” below, open it from there, and come back to this page.</p>
+    <p data-when="none" hidden>This browser cannot receive messages.</p>
+    <p data-when="denied" hidden>Messages from this site are blocked. Allow them in the settings of your phone or browser, then load this page again.</p>
+    <div data-when="off" hidden><button class="bc-btn bc-btn--primary" type="button" data-do="on">Turn on messages</button></div>
+    <div class="row" data-when="on" hidden>
+      <span class="bc-status bc-status--success">On</span>
+      <button class="bc-btn bc-btn--secondary" type="button" data-do="test">Send a test</button>
+      <button class="bc-btn bc-btn--text" type="button" data-do="off">Turn off</button>
+    </div>
+    <p class="muted" id="said" role="status"></p>
+    {
+      allPhones.length > 0 && (
+        <details>
+          <summary>
+            {allPhones.length} {allPhones.length === 1 ? "device receives" : "devices receive"} them
+          </summary>
+          <ul class="phones">
+            {allPhones.map((phone) => (
+              <li data-phone={phone.id}>
+                <form class="head" method="post">
+                  <input type="hidden" name="phone" value={phone.id} />
+                  <span>
+                    {phone.name} <span class="muted">since {day(phone.created_at)}</span>
+                  </span>
+                  <button class="bc-btn bc-btn--text" name="act" value="phone" aria-label={`Remove ${phone.name} since ${day(phone.created_at)}`}>
+                    Remove
+                  </button>
+                </form>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )
+    }
+  </section>
+
+  <section class="panel in-browser" aria-labelledby="app" id="app-help">
+    <h2 class="h4" id="app">Like an app</h2>
+    <dl class="facts">
+      <dt>iPhone, iPad</dt>
+      <dd>In Safari: Share, then Add to Home Screen. The passphrase is asked for once more there.</dd>
+      <dt>Android</dt>
+      <dd>In Chrome: the menu, then Add to Home screen or Install app.</dd>
+      <dt>Computer</dt>
+      <dd>In Chrome or Edge: the install icon in the address bar. In Safari on a Mac: File, Add to Dock.</dd>
+    </dl>
+  </section>
+
+  <section class="panel" aria-labelledby="board">
+    <div class="head">
+      <h2 class="h4" id="board">Board</h2>
+      <a href="/board">Key, Wi-Fi and firmware</a>
+    </div>
+    {allBoards.length === 0 && <p class="muted">None is connected yet.</p>}
+    {
+      allBoards.map((board) => (
+        <p class="muted">
+          {allBoards.length > 1 && `${board.name}: `}
+          {board.last_seen ? `Last news ${ago(board.last_seen, now)} ago, firmware ${board.firmware}.` : "It has not called yet."}
+        </p>
+      ))
+    }
+  </section>
+
+  <p class="by caption muted">A product by <Wordmark /></p>
+  <script>
+    import "../scripts/phone.ts";
+  </script>
+</Page>

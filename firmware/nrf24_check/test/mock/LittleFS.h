@@ -61,6 +61,11 @@ class LittleFSClass {
   }
   bool exists(const char* p) { return sim::flash.count(p) > 0; }
   bool remove(const char* p) { return sim::flash.erase(p) > 0; }
+  bool rename(const char* from, const char* to) {
+    if (!sim::flash.count(from)) return false;
+    sim::flash[to] = sim::flash[from];
+    return sim::flash.erase(from) > 0;
+  }
   size_t totalBytes() { return 1920 * 1024; }
   size_t usedBytes() {
     size_t n = 0;

@@ -1,0 +1,54 @@
+---
+import "../styles/site.css";
+import sans from "../styles/fonts/source-sans-3-latin-wght-normal.woff2?url";
+import serif from "../styles/fonts/source-serif-4-latin-opsz-500-normal.woff2?url";
+
+interface Props {
+  title: string;
+  menu?: boolean;
+  wide?: boolean;
+}
+const { title, menu = true, wide = false } = Astro.props;
+const links = [
+  { href: "/", text: "Flaps" },
+  { href: "/history", text: "History" },
+  { href: "/settings", text: "Settings" },
+];
+// The board's page belongs to the settings.
+const here = (href: string) => (Astro.url.pathname === href ? "page" : href === "/settings" && Astro.url.pathname === "/board" ? "true" : undefined);
+---
+
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title === "Flaps" ? title : `${title} · Flaps`}</title>
+    <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#1E1719" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="preload" href={serif} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={sans} as="font" type="font/woff2" crossorigin />
+    <script is:inline src="/theme.js"></script>
+  </head>
+  <body>
+    {
+      menu && (
+        <header class:list={["top", { wide }]}>
+          <nav aria-label="Pages">
+            {links.map((link) => (
+              <a href={link.href} aria-current={here(link.href)}>
+                {link.text}
+              </a>
+            ))}
+          </nav>
+        </header>
+      )
+    }
+    <main class:list={{ wide }}>
+      <slot />
+    </main>
+  </body>
+</html>

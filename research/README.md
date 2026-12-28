@@ -14,6 +14,7 @@ Question: how can an ESP32-class device notice that the Blum AVENTOS lift (SERVO
 | `research-report.md` | Full synthesis with status tags and sources, meant to come from the background workflow. Never arrived (checked 2026-12-19). This README and `verification.md` are the record. |
 | `aventos-auto-close-plan.html` | Standalone copy of the plan page published as an artifact (draft 1.1). Diagrams render via mermaid from a CDN. |
 | `photos/` | The owner's photos of the switch PCB and the drive panel (2026-11-24). |
+| `cabinet/` | Radio recordings from the three cabinet visits (2026-12-26, 27 and 28). They answer several of the open points below, see `../README.md`. |
 | `ble_scan/` | Recordings from the `firmware/ble_scan` sketch: event log (`.log`) and device table (`.tab`) per run. Read in "Bluetooth LE scan at the cabinet" below. |
 
 Plan derived from this research: `../docs/plan.md` and https://claude.ai/artifact/RrvkGMAwSHqTvnYmhZUmpy
@@ -86,6 +87,12 @@ Files: `ble_scan/2026-11-24-s001.log`, `ble_scan/2026-11-24-s001.tab`. Sketch: `
   - Every device received at -50 dBm or stronger is an Apple device that was there from power-up, presumably the phone powering the board and devices near it.
 - Not covered: the drive in Link (pairing) mode; Bluetooth 5 extended advertising, which the scan does not receive; a clear hold of the board next to the drive (the owner thinks it was done after the last press but is not sure, and the log shows no device that appears or gets strong in that time other than Apple ones). The proprietary link itself is invisible to this scan in every case.
 - What it means: on a switch press, neither the switch nor the drive advertises over Bluetooth LE. This agrees with the documented Enhanced ShockBurst link. The next radio step needs an nRF24L01+ module.
+
+### Answered since, at the cabinet (2026-12-26 to 28)
+- Pairing is not needed: the drive (23.A001) accepts the switch's recorded press again, 6 of 6 times over two days, so it does not check the counter strictly.
+- The switch uses 2404 MHz (channel 4), and very likely 2452 MHz (channel 52) only when nobody answers there.
+- The drive reports open (`03`) or closed (`01`) in its answer on pipe `02`.
+- A push on the front makes the flap press the switch, so it sends the switch's message.
 
 ### Still unknown
 - Does the top-generation drive accept the library's sync pairing, and does it relay front-press moves to a sync partner?

@@ -42,8 +42,12 @@ inline void digitalWrite(uint8_t pin, uint8_t level) {
 }
 namespace sim {
 extern bool bootDown;   // the BOOT button is held
+inline uint64_t tapFromUs = 0, tapToUs = 0;   // or pressed at a given moment, whatever the sketch is doing then
 }
-inline int digitalRead(uint8_t pin) { return pin == BOOT_PIN ? (sim::bootDown ? LOW : HIGH) : sim::pinLevel[pin & 63]; }
+inline int digitalRead(uint8_t pin) {
+  if (pin != BOOT_PIN) return sim::pinLevel[pin & 63];
+  return sim::bootDown || (sim::nowUs >= sim::tapFromUs && sim::nowUs < sim::tapToUs) ? LOW : HIGH;
+}
 
 class String {
  public:
@@ -77,11 +81,17 @@ class String {
     return from < s_.size() && to > from ? String(s_.substr(from, to - from)) : String();
   }
   long toInt() const { return atol(s_.c_str()); }
+  int indexOf(char c, unsigned from = 0) const {
+    size_t at = s_.find(c, from);
+    return at == std::string::npos ? -1 : (int)at;
+  }
+  void setCharAt(unsigned i, char c) { if (i < s_.size()) s_[i] = c; }
   String& operator+=(const String& o) { s_ += o.s_; return *this; }
   String& operator+=(const char* o) { s_ += o; return *this; }
   String& operator+=(char c) { s_ += c; return *this; }
   bool operator==(const char* o) const { return s_ == o; }
   bool operator!=(const char* o) const { return s_ != o; }
+  bool operator!=(const String& o) const { return s_ != o.s_; }
   friend String operator+(const String& a, const String& b) { return String(a.s_ + b.s_); }
   friend String operator+(const String& a, const char* b) { return String(a.s_ + b); }
   friend String operator+(const char* a, const String& b) { return String(std::string(a) + b.s_); }
@@ -120,6 +130,7 @@ class SerialPort : public Print {
   using Print::write;
   size_t write(uint8_t c) override { sim::serialOut += (char)c; return 1; }
   void begin(unsigned long) {}
+  size_t setTxBufferSize(size_t n) { return n; }
   void setTxTimeoutMs(uint32_t) {}
   explicit operator bool() const { return true; }
   int available() { return (int)sim::serialIn.size(); }

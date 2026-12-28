@@ -1,0 +1,5 @@
+allowBuilds:
+  # esbuild's platform binary comes from a prebuilt package; sharp only serves
+  # Astro's image pipeline, which this site does not use.
+  esbuild: false
+  sharp: false

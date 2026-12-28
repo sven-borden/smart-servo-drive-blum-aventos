@@ -130,6 +130,7 @@ class RF24 {
     else if (pipe < 6) r.last[pipe] = a[0];           // pipes 2-5: only the lowest byte
     r.en |= (uint8_t)(1 << pipe);
   }
+  void closeReadingPipe(uint8_t pipe) { spi(1); regs(ce_).en &= (uint8_t)~(1 << pipe); }
   void openWritingPipe(const uint8_t* a) { spi(2); memcpy(regs(ce_).tx, a, libAw_); }
   // One frame with its retransmissions; true when acknowledged (or sent with
   // the NO_ACK command, as the real chip reports it).

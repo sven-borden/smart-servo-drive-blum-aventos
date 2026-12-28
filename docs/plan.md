@@ -2,7 +2,15 @@
 
 Goal: an ESP32 device that notices when the Blum AVENTOS flap (SERVO-DRIVE) has been opened and sends a close command five minutes later. Phases: (1) research, (2) design a system that reads and sends the signal, (3) OpenSCAD enclosure.
 
-Status: draft for validation by the owner. Where the project stands now (2026-12-27): the core of Stage 1 is passed. At the cabinet, this board replayed the switch's own recorded "close" and the flap closed, and the drive acknowledges the (clone) module, so the radio route works by replay without pairing. Gate G1 as written below (pairing via SYNC) is therefore met by a simpler route; the Port-Net pairing is now a fallback. See `../README.md` and `status.html` for the current state and the decoded frame. The interactive version of this plan is the published artifact "Aventos Auto-Close Plan". Research outcome: `research/README.md` (index and condensed findings), `research/verification.md` (claim-by-claim verdicts), `research/raw/` (per-angle findings with evidence and negative results), and the measurements on the owner's system in `research/README.md` ("Owner's hardware photos", "Bluetooth LE scan at the cabinet"). The full synthesis `research/research-report.md` never arrived. Where the project stands: `README.md`. A standalone copy of the plan page: `research/aventos-auto-close-plan.html`.
+Status: this is the plan as drafted on 2026-11-05, kept for its reasons and sources. Where the project stands now: `../README.md`. What changed since:
+
+- G1 was passed by a simpler route (2026-12-27 and 28): the board replays the switch's own recorded press. Pairing with the Port-Net library is not used.
+- The drive answers a question with its position, so the reed sensor and its magnet are not needed. The interlock stays: nothing is sent without a fresh "open".
+- Decisions as built: D1 radio only, with the position by radio; D2 any opening, seen by the press or by the question every minute; D3 closing by hand cancels, opening again restarts; D4 the MuseLab nanoESP32-C6 on hand; D5 USB-C adapter; D6 works alone, home Wi-Fi and an own website instead of MQTT or Home Assistant; D7 warning by light, no buzzer (2026-12-28), cancel button; an acknowledged press that did not close the flap is not repeated; D8 5 minutes, adjustable; D10 no spare switch.
+- D9, the licence, is still open. The firmware links RF24 (GPL-2.0) and uses no Port-Net code.
+- An own circuit board, made by JLCPCB, comes before the enclosure, which is on hold until the board's shape is known (2026-12-28).
+
+The interactive version of this plan is the published artifact "Aventos Auto-Close Plan". Research outcome: `research/README.md` (index and condensed findings), `research/verification.md` (claim-by-claim verdicts), `research/raw/` (per-angle findings with evidence and negative results), and the measurements on the owner's system in `research/README.md` ("Owner's hardware photos", "Bluetooth LE scan at the cabinet"). The full synthesis `research/research-report.md` never arrived. Where the project stands: `README.md`. A standalone copy of the plan page: `research/aventos-auto-close-plan.html`.
 
 ## Your system: AVENTOS HF top
 

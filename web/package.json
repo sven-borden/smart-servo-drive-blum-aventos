@@ -1,0 +1,35 @@
+{
+  "name": "flaps",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Settings and history of the auto-close board for Blum AVENTOS flaps.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.23.4"
+  },
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env node_modules/astro/bin/astro.mjs dev",
+    "build": "astro build",
+    "start": "node dist/server/entry.mjs",
+    "check": "astro check",
+    "test": "node --test test/*.test.ts",
+    "db:migrate": "node --env-file-if-exists=.env db/migrate.mjs",
+    "gate:hash": "node scripts/gate-hash.mjs"
+  },
+  "packageManager": "pnpm@11.1.2",
+  "dependencies": {
+    "@astrojs/node": "^11.2.2",
+    "astro": "^7.5.3",
+    "pg": "^8.23.1",
+    "web-push": "4.0.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
+    "@types/web-push": "^3.6.4",
+    "typescript": "^5.9.3"
+  }
+}
