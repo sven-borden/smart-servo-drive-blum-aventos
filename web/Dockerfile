@@ -32,7 +32,6 @@ COPY package.json ./
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
 COPY db ./db
-COPY scripts ./scripts
 COPY docker/entrypoint.sh /entrypoint.sh
 USER flaps
 EXPOSE 3000
