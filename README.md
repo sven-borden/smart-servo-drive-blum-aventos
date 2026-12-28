@@ -19,7 +19,7 @@ What the repeat test showed at the cabinet on 2026-12-28 (`research/cabinet/2026
 |---|---|---|
 | 0 Identify and observe | G0 | Done as far as the build needs it. |
 | 1 Radio feasibility spike | G1 | **Passed** on 2026-12-28, by replaying the switch's own message. Pairing is not needed. |
-| 2 Device build and soak | G2 | **Built, being tried.** Firmware with timer, light warning, optional buzzer and button, up to six flaps, home Wi-Fi: 37 of 37 simulated situations pass, compiled and running on the board. Open: the first real close, what the drive answers while a flap moves, other flaps, a week of logged use. |
+| 2 Device build and soak | G2 | **Built, being tried.** Firmware with timer, light warning, optional buzzer and button, up to six flaps, home Wi-Fi: 38 of 38 simulated situations pass, compiled and running on the board. Open: the first real close, what the drive answers while a flap moves, other flaps, a week of logged use. |
 | 2b Website | | **Built, not deployed.** Settings and history (`web/`), 29 of 29 tests pass, including the real firmware talking to it. |
 | 3 Own circuit board | | Next: replaces the hand-soldered board. To be made by JLCPCB. Not started. |
 | 4 Enclosure | G3 | On hold (2026-12-28): it follows the shape of the circuit board. |

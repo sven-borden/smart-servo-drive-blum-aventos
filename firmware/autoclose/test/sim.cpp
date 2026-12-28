@@ -638,6 +638,18 @@ static void scenario(const std::string& name) {
     one().whenAsked = nullptr;
     runFor(330);
     expect(!one().open && one().boardPresses == 1, "without a tap it closes");
+  } else if (name == "a button that sticks") {
+    start();
+    press(one());
+    runFor(200);
+    sim::bootDown = true;
+    int before = one().asked;
+    runFor(3600);
+    expect(one().boardPresses == 0 && one().open, "held down means keep it open");
+    expect(one().asked - before < 1000 && maxLoopMs < 1500, "without asking all the time");
+    sim::bootDown = false;
+    runFor(330);
+    expect(!one().open && one().boardPresses == 1, "let go: it closes");
   } else if (name == "pressed during the question") {
     start();
     press(one());
@@ -839,7 +851,7 @@ int main(int argc, char** argv) {
                        "drive far away", "drive hard to catch", "module missing", "module resets", "power cut", "the page", "add a flap",
                        "add a flap on a noisy air", "add a flap, nobody presses", "six flaps", "used all evening", "website",
                        "website down", "home network lost", "weeks",
-                       "a silent drive beside another", "neither open nor closed", "the last moment", "pressed during the question",
+                       "a silent drive beside another", "neither open nor closed", "the last moment", "a button that sticks", "pressed during the question",
                        "silent after the press", "closed by the third switch", "close now, then nothing", "while adding a flap",
                        "values that make no sense", "the page under another name", "the website is changed", "after 50 days",
                        "watched"};

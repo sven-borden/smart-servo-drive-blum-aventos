@@ -682,6 +682,17 @@ static void watchStep() {
 
 // ---------- the flaps ----------
 
+static bool keepOpen(int only) {
+  bool any = false;
+  for (int i = 0; i < MAX_FLAPS; i++) {
+    if (!slots[i].used || (only >= 0 && i != only)) continue;
+    SlotSink sink(slots[i]);
+    any |= slots[i].f.keepOpen(millis(), sink);
+  }
+  if (any && buzzer) tone(PIN_BUZZER, 2000, 60);
+  return any;
+}
+
 // One question or one press at a time, so that the page and the switch get
 // their turn. A flap that is about to close comes first, so that its answer is
 // still fresh when the press goes out; the others by turns, so that one whose
@@ -708,6 +719,7 @@ static void flapsTick() {
       } else {
         flap::Outcome o = sendPress(s);
         s.f.onSent(millis(), o, sink);
+        if (o == flap::CALLED_OFF && !tapped) keepOpen(-1);   // held down, or too short yet for readButton()
       }
       listenStart();
       next = i + 1;
@@ -726,17 +738,6 @@ static bool anyTrouble() {
   for (const Slot &s : slots)
     if (s.used && s.f.trouble() != flap::FINE) return true;
   return false;
-}
-
-static bool keepOpen(int only) {
-  bool any = false;
-  for (int i = 0; i < MAX_FLAPS; i++) {
-    if (!slots[i].used || (only >= 0 && i != only)) continue;
-    SlotSink sink(slots[i]);
-    any |= slots[i].f.keepOpen(millis(), sink);
-  }
-  if (any && buzzer) tone(PIN_BUZZER, 2000, 60);
-  return any;
 }
 
 // ---------- light, buzzer, long press ----------

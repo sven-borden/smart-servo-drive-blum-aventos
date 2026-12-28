@@ -111,7 +111,7 @@ switch is listened to while its warning runs and while it closes.
 | `esb.h` | the frame decoder, a copy of `../nrf24_check/esb.h` |
 
 `test/run.sh` runs the rules and then the whole sketch against simulated flaps on
-a computer: 37 situations, among them a lost acknowledgement, an obstacle, a
+a computer: 38 situations, among them a lost acknowledgement, an obstacle, a
 drive out of reach, a tap at the last moment, a power cut and a website that is
 down.
 
