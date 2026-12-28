@@ -1,0 +1,58 @@
+---
+// The cabinets as they hang, from the front, each as wide as it is. An open flap
+// is lifted above its cabinet, one that did not close hangs halfway, and where
+// nobody knows the outline is dashed.
+import type { Flap } from "../lib/store.ts";
+import { status } from "../lib/words.ts";
+
+interface Props {
+  flaps: Flap[];
+  silent: boolean;
+  /** The flap shown below the drawing. Without it the cabinets are not links. */
+  shown?: Flap | undefined;
+}
+const { flaps, silent, shown } = Astro.props;
+
+const look = (flap: Flap) => {
+  if (silent || flap.trouble === 1 || flap.state === "unknown") return "lost";
+  if (flap.trouble === 2 || flap.state === "blocked") return "half";
+  return flap.state === "closed" ? "closed" : "open";
+};
+const GLASSES = [10, 27, 44, 61, 78].map((x) => `M${x} 50l2 22h8l2-22M${x} 92l2 22h8l2-22`).join("");
+const PLATES = [[12, 5], [42, 4], [72, 5]].map(([x, n]) => Array.from({ length: n! }, (_, i) => `M${x} ${70 - i * 4}h20M${x} ${112 - i * 4}h20`).join("")).join("");
+/** What the name says is inside. */
+const inside = (name: string) => (/glass|gläs|glas\b|verre|cup|mug|tasse|bol/i.test(name) ? GLASSES : /plate|assiette|teller|dish|vaisselle/i.test(name) ? PLATES : "");
+const word = (flap: Flap) => (silent ? `Last seen ${status(flap).word.toLowerCase()}` : status(flap).word);
+---
+
+<div class="kitchen">
+  <div class:list={["cabs", { many: flaps.length > 4 }]}>
+    {
+      flaps.map((flap) => {
+        const Tag = shown ? "a" : "div";
+        const link = shown && { href: `/?flap=${flap.board_id}-${flap.id}`, id: `cab-${flap.board_id}-${flap.id}`, "aria-current": flap === shown ? ("true" as const) : undefined };
+        const how = look(flap);
+        return (
+          <Tag class={`cab w${flap.width}`} {...link}>
+            <svg viewBox="0 0 100 118" preserveAspectRatio="none" aria-hidden="true">
+              <rect class={how === "open" || how === "half" ? "hole" : "front"} x="1" y="28" width="98" height="88" />
+              {(how === "open" || how === "half") && <path class="thin" d={`M1 73h98${inside(flap.name)}`} />}
+              <rect class={how === "lost" ? "thin dash" : "ink"} x="1" y="28" width="98" height="88" />
+              {how === "open" && <path class="flap" d="M3 28h94l2-20H1z" />}
+              {how === "half" && <path class="flap" d="M1 28h98v34H1z" />}
+            </svg>
+            <span class="lab">
+              <b class="label">{flap.name}</b>
+              <span class="caption muted">{word(flap)}</span>
+            </span>
+          </Tag>
+        );
+      })
+    }
+  </div>
+  <svg class="base" viewBox="0 0 160 52" preserveAspectRatio="none" aria-hidden="true">
+    <rect class="front" x="1" y="8" width="158" height="43"></rect>
+    <path class="thin" d="M1 8v43M41 8v43M81 8v43M121 8v43M159 8v43"></path>
+    <path class="ink" d="M0 1h160v7H0z"></path>
+  </svg>
+</div>

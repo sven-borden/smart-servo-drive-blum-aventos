@@ -47,6 +47,8 @@ export async function start(schema: string) {
     visit(path, { method: "POST", body: new URLSearchParams(fields), headers });
   return {
     db,
+    /** The database's address, for a test that calls the site's own functions. */
+    href: own.href,
     site,
     visit,
     send,

@@ -1,5 +1,6 @@
 ---
 import Page from "../layouts/Page.astro";
+import { addressFor } from "../lib/address.ts";
 import { addBoard, boards, newKey, removeBoard } from "../lib/store.ts";
 import { ago, clashes, silent } from "../lib/words.ts";
 
@@ -15,12 +16,11 @@ if (Astro.request.method === "POST") {
 }
 const now = new Date();
 const all = await boards();
-// Behind Coolify's proxy the server itself is reached over http.
-const address = `${Astro.request.headers.get("x-forwarded-proto") ?? Astro.url.protocol.replace(":", "")}://${Astro.request.headers.get("host")}`;
+const address = addressFor(Astro.request, Astro.url);
 ---
 
 <Page title="Board">
-  <h1 class="h2">Board<span class="bc-point"></span></h1>
+  <h1 class="h2 bc-point">Board</h1>
   {
     key && (
       <section class="panel">

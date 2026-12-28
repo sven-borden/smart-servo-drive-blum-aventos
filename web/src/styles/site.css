@@ -15,7 +15,11 @@
 }
 
 :root {
+  --page: 760px;
   color-scheme: light;
+}
+.wide {
+  --page: 960px;
 }
 [data-theme="dark"] {
   color-scheme: dark;
@@ -29,7 +33,7 @@ body {
   color: var(--ink);
   font: 400 17px/26px var(--font-sans);
 }
-h1, h2, h3, p, dl, dd, ul {
+h1, h2, h3, p, dl, dd, ul, figure {
   margin: 0;
 }
 a:not([class]) {
@@ -46,7 +50,7 @@ a:not([class]) {
 .top nav {
   display: flex;
   gap: var(--space-5);
-  max-width: 760px;
+  max-width: var(--page);
   margin: 0 auto;
   padding: 0 var(--space-4);
 }
@@ -76,7 +80,7 @@ main, .stack {
   gap: var(--space-5);
 }
 main {
-  max-width: 760px;
+  max-width: var(--page);
   margin: 0 auto;
   padding: var(--space-6) var(--space-4) var(--space-9);
 }
@@ -116,11 +120,16 @@ main > *, .stack > *, .panel > * {
 .settings > .wide {
   grid-column: 1 / -1;
 }
-.settings input.bc-input, .panel input.bc-input {
+.settings > .short, .hours .bc-field {
+  width: 130px;
+}
+/* 16 px at least: below that, an iPhone zooms in on the field that is typed in. */
+.panel .bc-input, .panel .bc-select {
   width: 100%;
   min-height: 44px;
+  font-size: 16px;
 }
-.bc-btn {
+.bc-btn, .bc-btn--text {
   min-height: 44px;
 }
 .bc-check {
@@ -168,6 +177,236 @@ details > summary {
   font: 500 15px/20px var(--font-sans);
   cursor: pointer;
 }
+/* ---------- the kitchen ---------- */
+
+.say {
+  display: grid;
+  gap: var(--space-2);
+  align-content: start;
+}
+.cabs {
+  display: flex;
+  flex-wrap: wrap;
+}
+.cab {
+  display: grid;
+  flex: 60 1 0;
+  gap: var(--space-2);
+  align-content: start;
+  min-width: 72px;
+  color: var(--ink);
+  text-decoration: none;
+}
+.many .cab {
+  min-width: 104px;
+}
+/* As wide as it hangs, compared with its neighbours. */
+.w30 { flex-grow: 30; }
+.w40 { flex-grow: 40; }
+.w45 { flex-grow: 45; }
+.w50 { flex-grow: 50; }
+.w55 { flex-grow: 55; }
+.w70 { flex-grow: 70; }
+.w80 { flex-grow: 80; }
+.w90 { flex-grow: 90; }
+.w100 { flex-grow: 100; }
+.w110 { flex-grow: 110; }
+.w120 { flex-grow: 120; }
+.cab svg {
+  display: block;
+  width: 100%;
+  height: 118px;
+}
+.cab .lab {
+  display: grid;
+  gap: 2px;
+  align-content: start;
+  padding: var(--space-2);
+  border-radius: var(--radius-lg);
+  overflow-wrap: anywhere;
+}
+a.cab:hover .front {
+  fill: var(--surface-tint);
+}
+a.cab[aria-current] .lab {
+  background: var(--surface-tint);
+}
+.base {
+  display: block;
+  width: 100%;
+  height: 52px;
+  margin-top: var(--space-4);
+}
+.kitchen .ink, .kitchen .thin, .kitchen .flap {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1.25;
+  vector-effect: non-scaling-stroke;
+}
+.kitchen .thin {
+  stroke: var(--line-strong);
+  stroke-width: 1;
+}
+.kitchen .dash {
+  stroke-dasharray: 5 4;
+}
+.kitchen .front {
+  fill: var(--surface-raised);
+}
+.kitchen .hole {
+  fill: var(--line);
+}
+.kitchen .flap {
+  fill: var(--bordeaux);
+  stroke: var(--link);
+}
+
+.track {
+  display: block;
+  width: 100%;
+  height: 4px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--line);
+  appearance: none;
+  overflow: hidden;
+}
+.track::-webkit-progress-bar {
+  background: var(--line);
+}
+.track::-webkit-progress-value {
+  background: var(--link);
+}
+.track::-moz-progress-bar {
+  background: var(--link);
+}
+/* The brand's switch, on a button: it works without a script. */
+.switch {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 400 17px/26px var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+}
+.switch::before {
+  content: "";
+  flex: none;
+  box-sizing: border-box;
+  width: 44px;
+  height: 26px;
+  border: var(--hairline) solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface-raised);
+}
+.switch::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--line-strong);
+}
+.switch[aria-checked="true"]::before {
+  border-color: var(--action);
+  background: var(--action);
+}
+.switch[aria-checked="true"]::after {
+  left: 22px;
+  background: var(--on-action);
+}
+.step {
+  display: inline-flex;
+  align-items: center;
+  border: var(--hairline) solid var(--line-strong);
+  border-radius: var(--radius-lg);
+}
+.step button {
+  width: 48px;
+  height: 44px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 500 20px/1 var(--font-sans);
+  cursor: pointer;
+}
+.step button:hover {
+  background: var(--surface-tint);
+}
+.step button:disabled {
+  opacity: 0.45;
+  background: none;
+  cursor: not-allowed;
+}
+.step output {
+  min-width: 72px;
+  text-align: center;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+.three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.three .bc-stat {
+  align-content: space-between;
+  padding: var(--space-3);
+}
+@media (min-width: 720px) {
+  .cab svg {
+    height: 200px;
+  }
+  .base {
+    height: 72px;
+  }
+  .many .cab {
+    min-width: 72px;
+  }
+  .flap-panel {
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-4) var(--space-6);
+  }
+  .flap-panel > .wide {
+    grid-column: 1 / -1;
+  }
+}
+
+/* ---------- settings ---------- */
+
+.phones {
+  display: grid;
+  padding: 0;
+  list-style: none;
+}
+.phones li + li {
+  border-top: var(--hairline) solid var(--line);
+}
+.by {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  --logo-h: 14px;
+}
+.word {
+  fill: var(--logo-word);
+}
+.point {
+  fill: var(--logo-point);
+}
+@media (display-mode: standalone) {
+  .in-browser {
+    display: none;
+  }
+}
+
+/* ---------- history ---------- */
+
 .log {
   table-layout: fixed;
 }

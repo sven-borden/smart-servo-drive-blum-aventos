@@ -1,6 +1,10 @@
 // Every request passes here: the passphrase, forms from other websites, headers.
 import { defineMiddleware } from "astro:middleware";
 import { COOKIE, cookieOpens, crossSite } from "./lib/gate.ts";
+import { startClock } from "./lib/tell.ts";
+
+// The first request comes from the health check, seconds after the start.
+startClock();
 
 // Open without the passphrase: the page that asks for it, the health check, and
 // the board, which has its own key.

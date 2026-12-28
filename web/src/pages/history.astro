@@ -1,20 +1,23 @@
 ---
 import Page from "../layouts/Page.astro";
-import { history, lastMonth, PAGE } from "../lib/store.ts";
+import { history, numbers, PAGE } from "../lib/store.ts";
 import { day, happened, time } from "../lib/words.ts";
 
 const asked = Number(Astro.url.searchParams.get("page") ?? 0);
 const page = Number.isInteger(asked) && asked > 0 && asked < 100_000 ? asked : 0;
-const [rows, month] = await Promise.all([history(page), lastMonth()]);
+const [rows, month] = await Promise.all([history(page), numbers(30)]);
 const older = rows.length > PAGE;
 const days = Map.groupBy(rows.slice(0, PAGE), (e) => day(e.at));
 ---
 
 <Page title="History">
-  <h1 class="h2">History<span class="bc-point"></span></h1>
+  <div class="head">
+    <h1 class="h2 bc-point">History</h1>
+    {rows.length > 0 && <a class="bc-btn bc-btn--secondary" href="/history.csv" download>Download as a file</a>}
+  </div>
   <div class="stack" data-live="history">
-    <dl class="bc-stats">
-      <div class="bc-stat"><dt class="bc-stat__label">Opened, last 30 days</dt><dd class="bc-stat__value">{month.opened}</dd></div>
+    <dl class="bc-stats three">
+      <div class="bc-stat"><dt class="bc-stat__label">Openings, 30 days</dt><dd class="bc-stat__value">{month.opened}</dd></div>
       <div class="bc-stat"><dt class="bc-stat__label">Closed by the board</dt><dd class="bc-stat__value">{month.autoclosed}</dd></div>
       <div class="bc-stat"><dt class="bc-stat__label">Did not close</dt><dd class="bc-stat__value">{month.blocked}</dd></div>
     </dl>
@@ -61,6 +64,7 @@ const days = Map.groupBy(rows.slice(0, PAGE), (e) => day(e.at));
       </nav>
     )
   }
+  <p class="caption muted">Kept for one year. What is older is deleted every day.</p>
   <script>
     import "../scripts/live.ts";
   </script>

@@ -3,6 +3,7 @@
 import type { APIRoute } from "astro";
 import { sync } from "../../../lib/store.ts";
 import { message } from "../../../lib/sync.ts";
+import { tell } from "../../../lib/tell.ts";
 
 const plain = (text: string, status: number) => new Response(text, { status, headers: { "Content-Type": "text/plain; charset=utf-8" } });
 
@@ -15,5 +16,7 @@ export const POST: APIRoute = async ({ request }) => {
     return plain("not understood\n", 400);
   }
   const answer = await sync(key, body.data);
-  return answer ? plain(answer, 200) : plain("unknown key\n", 401);
+  if (!answer) return plain("unknown key\n", 401);
+  void tell();   // the board does not wait for the phones
+  return plain(answer, 200);
 };

@@ -1,46 +1,43 @@
 ---
+import Kitchen from "../components/Kitchen.astro";
 import Page from "../layouts/Page.astro";
-import { boards, flaps, setBoard, setFlap } from "../lib/store.ts";
-import { boardName, DELAY, WARN } from "../lib/sync.ts";
-import { ago, detail, silent, status } from "../lib/words.ts";
+import { steps } from "../lib/steps.ts";
+import { boards, type Flap, flaps, numbers, setFlap, setHold } from "../lib/store.ts";
+import { DELAY } from "../lib/sync.ts";
+import { ago, detail, foremost, headline, heldUntil, minutes, silent, status, time } from "../lib/words.ts";
 
+const key = (flap: Pick<Flap, "board_id" | "id">) => `${flap.board_id}-${flap.id}`;
+
+// Every button says one thing: the switch, one step of the minutes, or the hour.
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   const board = Number(form.get("board"));
-  // The page may have been open since yesterday: only what was changed on it counts.
-  const was = new URLSearchParams(String(form.get("was") ?? ""));
-  const changed = (field: string) => !form.has("was") || form.get(field) !== was.get(field);
-  if (form.has("flap")) {
-    const id = String(form.get("flap"));
+  const id = String(form.get("flap"));
+  if (Number.isInteger(board)) {
     const delay = Math.round(Number(form.get("minutes")) * 60);
-    if (Number.isInteger(board) && delay >= DELAY.min && delay <= DELAY.max)
-      await setFlap(board, id, {
-        name: changed("name") ? boardName(String(form.get("name") ?? "")) || "Flap" : undefined,
-        autoClose: changed("auto") ? form.has("auto") : undefined,
-        delayS: changed("minutes") ? delay : undefined,
-      });
-  } else {
-    const warn = Math.round(Number(form.get("warn")));
-    if (Number.isInteger(board) && warn >= WARN.min && warn <= WARN.max)
-      await setBoard(board, { buzzer: changed("buzzer") ? form.has("buzzer") : undefined, warnS: changed("warn") ? warn : undefined });
+    if (form.has("auto")) await setFlap(board, id, { autoClose: form.get("auto") === "on" });
+    if (form.has("minutes") && delay >= DELAY.min && delay <= DELAY.max) await setFlap(board, id, { delayS: delay });
+    if (form.has("hold")) await setHold(board, id, form.get("hold") === "on");
   }
-  return Astro.redirect("/", 303);
+  return Astro.redirect(`/?flap=${encodeURIComponent(`${board}-${id}`)}`, 303);
 }
-
-const minutes = (seconds: number) => String(Math.round((seconds / 60) * 100) / 100);
-const fields = (values: Record<string, string>, tick: string, ticked: boolean) =>
-  new URLSearchParams(ticked ? { ...values, [tick]: "on" } : values).toString();
 
 const now = new Date();
 const [allBoards, allFlaps] = await Promise.all([boards(), flaps()]);
+const kitchens = await Promise.all(
+  allBoards.map(async (board) => {
+    const own = allFlaps.filter((flap) => flap.board_id === board.id);
+    return { board, own, week: await numbers(7, board.id) };
+  }),
+);
+const asked = Astro.url.searchParams.get("flap");
 ---
 
-<Page title="Flaps">
-  <h1 class="h2">Flaps<span class="bc-point"></span></h1>
+<Page title="Flaps" wide>
   {
-    allBoards.length === 0 && (
+    kitchens.length === 0 && (
       <section class="panel">
-        <h2 class="h4">No board yet</h2>
+        <h1 class="h3 bc-point">No board yet</h1>
         <p>The board closes the flaps on its own. Connect it here to change its settings from anywhere and to keep a history.</p>
         <div>
           <a class="bc-btn bc-btn--primary" href="/board">
@@ -51,108 +48,105 @@ const [allBoards, allFlaps] = await Promise.all([boards(), flaps()]);
     )
   }
   {
-    allBoards.map((board) => {
-      const own = allFlaps.filter((flap) => flap.board_id === board.id);
+    kitchens.map(({ board, own, week }, i) => {
       const lost = silent(board, now);
+      const { title, text } = headline(board, own, now);
+      const Title = i ? "h2" : "h1";
+      const flap = own.find((f) => key(f) === asked) ?? foremost(own);
+      const told = lost ? board.told_at : own.find((f) => f.state === "blocked" && f.told_at)?.told_at;
+      const hold = flap && heldUntil(flap, now);
+      const state = flap && status(flap);
+      const step = flap && steps(Number(minutes(flap.delay_s)));
+      const taken = board.rev === board.board_rev && own.every((f) => !heldUntil(f, now) === !(f.held_until && f.held_until > now));
       return (
         <>
-          {allBoards.length > 1 && <h2 class="h3">{board.name}</h2>}
-          <div data-live={`board-${board.id}`}>
-            {!board.last_seen ? (
-              <div class="bc-alert" role="status">
-                <p class="bc-alert__title">The board has not called yet</p>
-                <p class="bc-alert__text">
-                  Give it this site’s address and its key: <a href="/board">Board</a>.
-                </p>
-              </div>
-            ) : lost ? (
-              <div class="bc-alert bc-alert--warning" role="status">
-                <p class="bc-alert__title">No news from the board for {ago(board.last_seen, now)}</p>
-                <p class="bc-alert__text">What follows is the last it said. It goes on closing the flaps without this site. If it has power, check the home Wi-Fi.</p>
-              </div>
-            ) : !board.module_ok ? (
-              <div class="bc-alert bc-alert--danger" role="alert">
-                <p class="bc-alert__title">The radio module does not answer</p>
-                <p class="bc-alert__text">The board cannot close anything. Unplug it, plug it in again, and check the module’s wires.</p>
-              </div>
-            ) : board.rev !== board.board_rev ? (
-              <p class="muted">The board takes the new settings within 30 s.</p>
-            ) : (
-              <p class="muted">The board has these settings. Last news {ago(board.last_seen, now)} ago.</p>
+          <div class="say" data-live={`say-${board.id}`} aria-live="polite">
+            {kitchens.length > 1 && <p class="label muted">{board.name}</p>}
+            <Title class="h3 bc-point">{title}</Title>
+            {!board.last_seen && (
+              <p class="muted">
+                Give it this site’s address and its key: <a href="/board">Board</a>.
+              </p>
             )}
+            {text && board.last_seen && <p class="muted">{text}</p>}
+            {told && <p class="muted">Message sent at {time(told)}.</p>}
           </div>
-          {own.map((flap) => {
-            const state = status(flap);
-            const id = `${board.id}-${flap.id}`;
-            return (
-              <section class="panel" aria-labelledby={`name-${id}`}>
-                <div class="head">
-                  <h2 class="h4" id={`name-${id}`}>
-                    {flap.name}
-                  </h2>
-                  <span data-live={`state-${id}`}>
-                    <span class={`bc-status bc-status--${lost ? "info" : state.kind}`}>{lost ? `Last seen: ${state.word.toLowerCase()}` : state.word}</span>
-                  </span>
-                </div>
-                <p class="muted" data-live={`detail-${id}`}>
-                  {lost ? "" : detail(flap, now)}
-                </p>
-                <form class="settings" method="post" autocomplete="off">
-                  <input type="hidden" name="board" value={board.id} />
-                  <input type="hidden" name="flap" value={flap.id} />
-                  <input type="hidden" name="was" value={fields({ name: flap.name, minutes: minutes(flap.delay_s) }, "auto", flap.auto_close)} />
-                  <label class="bc-check wide">
-                    <input type="checkbox" name="auto" checked={flap.auto_close} />
-                    Close it by itself
-                  </label>
-                  <div class="bc-field">
-                    <label class="bc-field__label" for={`n-${id}`}>
-                      Name
-                    </label>
-                    <input class="bc-input" id={`n-${id}`} name="name" value={flap.name} maxlength="23" required />
-                  </div>
-                  <div class="bc-field">
-                    <label class="bc-field__label" for={`d-${id}`}>
-                      After, in minutes
-                    </label>
-                    <input class="bc-input" id={`d-${id}`} name="minutes" type="number" min={DELAY.min / 60} max={DELAY.max / 60} step="any" value={minutes(flap.delay_s)} required />
-                  </div>
-                  <div class="wide">
-                    <button class="bc-btn bc-btn--secondary">Save</button>
-                  </div>
-                </form>
-              </section>
-            );
-          })}
-          {board.rev > 0 && (
-            <section class="panel" aria-labelledby={`warning-${board.id}`}>
-              <h2 class="h4" id={`warning-${board.id}`}>
-                Warning before a flap closes
-              </h2>
-              <p class="muted">The board’s light blinks. Its button keeps the flap open for the whole time again.</p>
-              <form class="settings" method="post" autocomplete="off">
+          {own.length > 0 && (
+            <div data-live={`kitchen-${board.id}`}>
+              <Kitchen flaps={own} shown={flap} silent={lost} />
+            </div>
+          )}
+          {flap && state && step && (
+            <section aria-label={flap.name} data-live={`flap-${board.id}`}>
+              <form class="panel flap-panel" method="post">
                 <input type="hidden" name="board" value={board.id} />
-                <input type="hidden" name="was" value={fields({ warn: String(board.warn_s) }, "buzzer", board.buzzer)} />
-                <label class="bc-check wide">
-                  <input type="checkbox" name="buzzer" checked={board.buzzer} />
-                  Sound the buzzer too, once it is fitted
-                </label>
-                <div class="bc-field">
-                  <label class="bc-field__label" for={`w-${board.id}`}>
-                    Length, in seconds
-                  </label>
-                  <input class="bc-input" id={`w-${board.id}`} name="warn" type="number" min={WARN.min} max={WARN.max} value={board.warn_s} required />
+                <input type="hidden" name="flap" value={flap.id} />
+                <div class="say">
+                  <div class="head">
+                    <h2 class="h4">{flap.name}</h2>
+                    <span class={`bc-status bc-status--${lost ? "info" : state.kind}`}>{lost ? `Last seen ${state.word.toLowerCase()}` : state.word}</span>
+                  </div>
+                  <p class="muted">{lost ? `For ${ago(flap.state_since, now)}.` : detail(flap, now)}</p>
+                  {!lost && !hold && flap.state === "open" && flap.closes_at && (
+                    <progress
+                      class="track"
+                      max={Math.max(1, Math.round((flap.closes_at.getTime() - flap.state_since.getTime()) / 1000))}
+                      value={Math.round((now.getTime() - flap.state_since.getTime()) / 1000)}
+                      aria-label="Time until it closes"
+                    />
+                  )}
                 </div>
-                <div class="wide">
-                  <button class="bc-btn bc-btn--secondary">Save</button>
-                </div>
+                <button class="switch" id={`auto-${key(flap)}`} role="switch" aria-checked={flap.auto_close ? "true" : "false"} name="auto" value={flap.auto_close ? "off" : "on"}>
+                  Closes by itself
+                </button>
+                {flap.auto_close && (
+                  <div class="head">
+                    <span>After</span>
+                    <span class="step">
+                      <button id={`less-${key(flap)}`} name="minutes" value={step.less} aria-label="One minute less" disabled={flap.delay_s <= DELAY.min}>
+                        −
+                      </button>
+                      <output>{minutes(flap.delay_s)} min</output>
+                      <button id={`more-${key(flap)}`} name="minutes" value={step.more} aria-label="One minute more" disabled={flap.delay_s >= DELAY.max}>
+                        +
+                      </button>
+                    </span>
+                  </div>
+                )}
+                {board.timed && flap.auto_close && (hold || (!lost && flap.state === "open" && !flap.trouble)) && (
+                  <div class="wide">
+                    <button class={`bc-btn bc-btn--${hold ? "secondary" : "primary"}`} id={`hold-${key(flap)}`} name="hold" value={hold ? "off" : "on"}>
+                      {hold ? "Let it close by itself again" : "Keep open for 1 h"}
+                    </button>
+                  </div>
+                )}
               </form>
             </section>
           )}
+          {own.length > 0 && (
+            <dl class="bc-stats three" data-live={`week-${board.id}`}>
+              <div class="bc-stat">
+                <dt class="bc-stat__label">Openings, 7 days</dt>
+                <dd class="bc-stat__value">{week.opened}</dd>
+              </div>
+              <div class="bc-stat">
+                <dt class="bc-stat__label">Closed by the board</dt>
+                <dd class="bc-stat__value">{week.autoclosed}</dd>
+              </div>
+              <div class="bc-stat">
+                <dt class="bc-stat__label">Did not close</dt>
+                <dd class="bc-stat__value">{week.blocked}</dd>
+              </div>
+            </dl>
+          )}
+          <p class="caption muted" data-live={`news-${board.id}`}>
+            {board.last_seen && !lost && (taken ? `The board has these settings. Last news ${ago(board.last_seen, now)} ago.` : "The board takes this within 30 s.")}
+          </p>
         </>
       );
     })
   }
+  <p class="bc-field__error" id="trouble" role="alert" hidden>Not saved. Check the connection and try again.</p>
   <script>
     import "../scripts/live.ts";
   </script>
