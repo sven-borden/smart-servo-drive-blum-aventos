@@ -119,8 +119,8 @@ TxResult onTx(uint8_t ch, const uint8_t* to, const uint8_t* payload, uint8_t len
 }
 }  // namespace sim
 
-static void onAir(const Cabinet& c, uint64_t at, const uint8_t* payload, int len, int pid) {
-  uint8_t bits[48], addr[5] = {0xDD, c.link[0], c.link[1], c.link[2], 0x01};
+static void onAir(const Cabinet& c, uint64_t at, const uint8_t* payload, int len, int pid, uint8_t mailbox = 0x01) {
+  uint8_t bits[48], addr[5] = {0xDD, c.link[0], c.link[1], c.link[2], mailbox};
   int n = esb::encode(bits, sizeof bits, 0, addr, 5, payload, len, pid, false);
   sim::Tx t;
   t.startUs = at;
@@ -143,6 +143,18 @@ static void press(Cabinet& c, bool unheard = false) {
     onAir(c, sim::nowUs + 121000, up, 14, 2);
   }
   c.toggle();
+}
+
+// The flap's second switch: the same drive, its own ID and counter. With: a push
+// on the front presses both, and the drive takes it as one.
+static void pressOther(Cabinet& c, bool with = false, uint8_t mailbox = 0x01) {
+  static uint8_t count = 0xC8, b5 = 90;
+  count++, b5++;
+  uint8_t down[7] = {0x77, 0x88, c.from[2], 0x0A, 0x02, b5, 0x00};
+  uint8_t up[14] = {0x77, 0x88, c.from[2], 0x0B, 0x02, (uint8_t)(b5 + 9), 0x00, 0xA0, 0x00, 0xFC, 0x0B, count, 0x10, 0x00};
+  onAir(c, sim::nowUs + 1000 + (with ? 9000 : 0), down, 7, 1, mailbox);
+  onAir(c, sim::nowUs + 121000 + (with ? 9000 : 0), up, 14, 2, mailbox);
+  if (!with) c.toggle();
 }
 
 // ---------- running it ----------
@@ -723,6 +735,44 @@ static void scenario(const std::string& name) {
     expect(slots[1].presses.heard == before + 1 && !slots[2].presses.heard, "that one is still heard");
     runFor(420);
     expect(!cabinets[1].open && !cabinets[2].open && cabinets[2].boardPresses == 1, "the other is found open and closed");
+  } else if (name == "a switch on either side") {
+    start();
+    press(one());
+    runFor(100);
+    pressOther(one());
+    runFor(20);
+    expect(!one().open && slots[0].f.state == flap::CLOSED, "opened with one, closed with the other");
+    for (int k = 0; k < 6; k++) {
+      if (k % 2) press(one()); else pressOther(one());
+      runFor(100);
+    }
+    expect(slots[0].presses.heard == 8 && slots[0].presses.missed == 0, "each press of either is heard, none counted as missed");
+    expect(logCount("51A7F3 press") == 8, "and noted once");
+    pressOther(one());
+    while (slots[0].f.state != flap::WARNING && millis() < 1500000) runFor(0.1);
+    runFor(1);
+    pressOther(one());
+    runFor(400);
+    expect(one().boardPresses == 0 && !one().open, "closed with the other one during the warning: nothing is sent");
+    pressOther(one(), false, 0x03);
+    runFor(2);
+    expect(slots[0].presses.heard == 11, "heard too if it sends to another number of the same drive");
+    runFor(320);
+    expect(one().boardPresses == 1 && !one().open, "left open: closed after the time");
+    // Adding a flap whose front presses both at once.
+    cabinets.push_back(flapNew(7));
+    post("/act", {{"do", "learn"}});
+    runFor(3);
+    pressOther(one());
+    runFor(8);
+    expect(learn == L_FIND && strstr(learnText, "already knows"), "the other switch of a known flap is recognised");
+    pressOther(one());
+    for (int i = 0; i < 4 && learn == L_FIND; i++) { press(cabinets[1]); pressOther(cabinets[1], true); runFor(8); }
+    press(cabinets[1]);
+    pressOther(cabinets[1], true);
+    runFor(12);
+    expect(learn == L_DONE && slots[1].used, "the new flap is added");
+    expect(blum::sameSwitch(slots[1].rec.down, slots[1].rec.up), "with both halves of the press from the same switch");
   } else if (name == "close now, then nothing") {
     start();
     post("/set", {{"flap", "51A7F3"}, {"key", "auto"}, {"value", "0"}});
@@ -1057,7 +1107,7 @@ int main(int argc, char** argv) {
                        "add a flap on a noisy air", "add a flap, nobody presses", "six flaps", "used all evening", "website",
                        "website down", "home network lost", "weeks",
                        "a silent drive beside another", "neither open nor closed", "the last moment", "a button that sticks", "pressed during the question",
-                       "silent after the press", "closed by the third switch", "two switches at once", "close now, then nothing", "while adding a flap",
+                       "silent after the press", "closed by the third switch", "two switches at once", "a switch on either side", "close now, then nothing", "while adding a flap",
                        "values that make no sense", "the page under another name", "the website is changed", "after 50 days",
                        "kept open for an hour", "the hour without the website", "watched", "two home networks",
                        "a wrong password", "set up over USB", "one network from an earlier version"};

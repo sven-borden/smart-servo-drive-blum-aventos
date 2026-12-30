@@ -76,8 +76,9 @@ inline bool decodeExact(const uint8_t addr[5], const uint8_t* raw, int width, Fr
 // air to differ between its pipes ("The LSByte must be unique for all six
 // pipes", nRF24L01+ product specification, 7.6), and every press address ends
 // in 01: with both, pipe 0 hears nothing. So the chip compares the first four
-// bytes only, whose last one is the drive's own, and hands over the 01 as the
-// first byte of what follows.
+// bytes only, whose last one is the drive's own, and hands over the fifth as the
+// first byte of what follows. Every switch heard so far had 01 there; one with
+// another number would be just as welcome.
 static const uint8_t EAR = 4, EAR_WIDTH = WIDTH + 1;
 inline void earRegister(const uint8_t link[LINK], uint8_t reg[EAR]) {
   uint8_t air[5];
@@ -87,8 +88,8 @@ inline void earRegister(const uint8_t link[LINK], uint8_t reg[EAR]) {
 inline bool earsClash(const uint8_t a[LINK], const uint8_t b[LINK]) { return a[LINK - 1] == b[LINK - 1]; }
 inline bool decodeEar(const uint8_t link[LINK], const uint8_t* raw, Frame& f) {
   uint8_t air[5];
-  address(link, PIPE_PRESS, air);
-  return raw[0] == PIPE_PRESS && decodeExact(air, raw + 1, WIDTH, f);
+  address(link, raw[0], air);
+  return decodeExact(air, raw + 1, WIDTH, f);
 }
 
 // TYPE_DOWN or TYPE_UP for a switch's frame, else -1.
@@ -101,8 +102,9 @@ inline int pressType(const uint8_t* p, int len) {
 }
 
 // The drive's answer on pipe 02: its link bytes in reverse, B0 02, a byte that
-// varies, then the position. 03 open and 01 closed in 14 of 14 readings; any
-// other value has never been seen, and is reported as odd.
+// varies, then the position. 03 open and 01 closed in 14 of 14 readings. Any
+// other value is reported as odd: 02 and 00 came up at the cabinets, probably
+// from a flap on the move.
 enum Position : uint8_t { SILENT, OPEN, CLOSED, ODD };
 inline Position position(const uint8_t link[LINK], const uint8_t* ack, int len, uint8_t* raw) {
   *raw = 0;
@@ -111,41 +113,66 @@ inline Position position(const uint8_t link[LINK], const uint8_t* ack, int len, 
   return ack[6] == 0x03 ? OPEN : (ack[6] == 0x01 ? CLOSED : ODD);
 }
 
-// Groups a switch's frames into presses, and counts the presses nobody heard
-// from the jumps of the switch's own counter (byte 11 of the long frame).
+// Groups the frames into presses, and counts the presses nobody heard from the
+// jumps of the switch's own counter (byte 11 of the long frame). A flap has a
+// switch on either side, and Blum lets a drive have six. They all send to the
+// drive's address, each with its own ID in front (bytes 0 to 2) and its own
+// counter, so each is followed on its own.
+inline bool sameSwitch(const uint8_t* a, const uint8_t* b) { return !memcmp(a, b, 3); }
 struct Presses {
+  static const int SWITCHES = 6;
+  struct Switch {
+    uint8_t id[3] = {0, 0, 0};
+    bool used = false, haveCount = false, haveDown = false, waitUp = false;
+    uint8_t lastCount = 0, lastDown5 = 0;
+    uint16_t downOnly = 0;   // since lastCount: heard by their short frame only
+    uint32_t downMs = 0, heardMs = 0;
+  };
   uint32_t heard = 0, missed = 0;
-  bool haveCount = false, haveDown = false, waitUp = false;
-  uint8_t lastCount = 0, lastDown5 = 0;
-  uint32_t downMs = 0;
-  uint16_t downOnly = 0;   // since lastCount: heard by their short frame only
+  Switch switches[SWITCHES];
+
+  // The switch that sent p; a new one takes a free place, or that of the one
+  // that has been quiet the longest.
+  Switch& sender(const uint8_t* p, uint32_t ms) {
+    Switch* place = &switches[0];
+    for (Switch& w : switches) {
+      if (w.used && sameSwitch(w.id, p)) return w;
+      if (place->used && (!w.used || ms - w.heardMs > ms - place->heardMs)) place = &w;
+    }
+    *place = Switch();
+    place->used = true;
+    memcpy(place->id, p, 3);
+    return *place;
+  }
 
   // Returns true for the first frame heard of a new press.
   bool note(int type, const uint8_t* p, uint32_t ms) {
+    if (type != TYPE_DOWN && type != TYPE_UP) return false;
+    Switch& w = sender(p, ms);
+    w.heardMs = ms;
     if (type == TYPE_DOWN) {
-      if (haveDown && p[5] == lastDown5 && ms - downMs < 3000) return false;   // the same frame again
-      haveDown = waitUp = true;
-      lastDown5 = p[5];
-      downMs = ms;
+      if (w.haveDown && p[5] == w.lastDown5 && ms - w.downMs < 3000) return false;   // the same frame again
+      w.haveDown = w.waitUp = true;
+      w.lastDown5 = p[5];
+      w.downMs = ms;
       heard++;
-      downOnly++;
+      w.downOnly++;
       return true;
     }
-    if (type != TYPE_UP) return false;
     uint8_t c = p[11];
-    if (haveCount && c == lastCount) return false;
-    bool joined = waitUp && ms - downMs <= 10000;
-    waitUp = false;
-    if (joined) downOnly--;
+    if (w.haveCount && c == w.lastCount) return false;
+    bool joined = w.waitUp && ms - w.downMs <= 10000;
+    w.waitUp = false;
+    if (joined) w.downOnly--;
     else heard++;
-    if (haveCount) {
-      uint8_t skipped = (uint8_t)(c - lastCount - 1);
+    if (w.haveCount) {
+      uint8_t skipped = (uint8_t)(c - w.lastCount - 1);
       // A jump of more than 100 is a new battery in the switch, not misses.
-      if (skipped <= 100 && skipped > downOnly) missed += (uint32_t)(skipped - downOnly);
+      if (skipped <= 100 && skipped > w.downOnly) missed += (uint32_t)(skipped - w.downOnly);
     }
-    haveCount = true;
-    lastCount = c;
-    downOnly = 0;
+    w.haveCount = true;
+    w.lastCount = c;
+    w.downOnly = 0;
     return !joined;
   }
 };

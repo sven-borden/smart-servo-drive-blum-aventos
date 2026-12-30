@@ -659,7 +659,8 @@ static void learnStep() {
         memcpy(learnRec.down, f.p, blum::SHORT_LEN);
         learnDownMs = millis();
         learnHaveDown = true;
-      } else if (type == blum::TYPE_UP && learnHaveDown && millis() - learnDownMs < 1500) {
+      } else if (type == blum::TYPE_UP && learnHaveDown && blum::sameSwitch(f.p, learnRec.down) &&
+                 millis() - learnDownMs < 1500) {   // a push on the front can press both switches of a flap
         memcpy(learnRec.up, f.p, blum::LONG_LEN);
         uint32_t gap = millis() - learnDownMs;
         learnRec.gapMs = (uint16_t)(gap < 20 ? 20 : (gap > 200 ? 200 : gap));
