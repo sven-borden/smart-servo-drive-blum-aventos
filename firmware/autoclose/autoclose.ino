@@ -28,7 +28,7 @@
 #include "page.h"
 #include "roots.h"
 
-static const char *const VERSION = "1.3.0";
+static const char *const VERSION = "1.3.1";
 
 static const uint8_t PIN_CE = 1, PIN_CSN = 7, PIN_SCK = 10, PIN_MISO = 11, PIN_MOSI = 0;
 static const uint8_t PIN_BUTTON = 19;   // push button between GPIO 19 and GND; BOOT does the same
@@ -319,27 +319,29 @@ static void moduleLost(const char *where) {
 // Exact listening on channel 4, on the addresses of two flaps: the chip
 // compares only two whole addresses at a time. The first two, unless another
 // one is about to close or closing: then a press of its switch is what must not
-// be missed. The others are found open by the regular question instead. The
-// board never answers anything.
+// be missed. The others are found open by the regular question instead; so is a
+// flap whose address the chip cannot tell from the first one's (blum.h, EAR).
+// The board never answers anything.
 static void listenStart() {
   ears[0] = ears[1] = -1;
   int n = 0;
   for (int first = 1; first >= 0; first--)
     for (int i = 0; i < MAX_FLAPS && n < 2; i++) {
       bool closing = slots[i].f.state == flap::WARNING || slots[i].f.state == flap::SENT;
-      if (slots[i].used && closing == (first == 1)) ears[n++] = i;
+      if (!slots[i].used || closing != (first == 1)) continue;
+      if (n && blum::earsClash(slots[ears[0]].rec.link, slots[i].rec.link)) continue;
+      ears[n++] = i;
     }
   if (!moduleOk || !n) return;
   if (!freshModule()) return moduleLost("listening");
   radio.setAutoAck(false);
   radio.disableDynamicPayloads();
   radio.disableCRC();
-  radio.setAddressWidth(5);
-  radio.setPayloadSize(blum::WIDTH);
+  radio.setAddressWidth(blum::EAR);
+  radio.setPayloadSize(blum::EAR_WIDTH);
   for (int p = 0; p < n; p++) {
-    uint8_t air[5], reg[5];
-    blum::address(slots[ears[p]].rec.link, blum::PIPE_PRESS, air);
-    blum::toRegister(air, reg);
+    uint8_t reg[blum::EAR];
+    blum::earRegister(slots[ears[p]].rec.link, reg);
     radio.openReadingPipe((uint8_t)p, reg);
   }
   if (n == 1) radio.closeReadingPipe(1);   // it is open after a start; two pipes must not share an address
@@ -356,10 +358,8 @@ static void notePress(Slot &s, int type, const uint8_t *payload) {
 static void hearFrame(const uint8_t *raw, uint8_t pipe) {
   if (pipe > 1 || ears[pipe] < 0) return;
   Slot &s = slots[ears[pipe]];
-  uint8_t air[5];
-  blum::address(s.rec.link, blum::PIPE_PRESS, air);
   blum::Frame f;
-  if (!blum::decodeExact(air, raw, blum::WIDTH, f)) return;
+  if (!blum::decodeEar(s.rec.link, raw, f)) return;
   int type = blum::pressType(f.p, f.len);
   if (type >= 0) notePress(s, type, f.p);
 }
@@ -369,7 +369,7 @@ static void listenStep() {
   for (int k = 0; k < 5; k++) {
     uint8_t pipe = 0, raw[32];
     for (int guard = 0; guard < 6 && radio.available(&pipe); guard++) {
-      radio.read(raw, blum::WIDTH);
+      radio.read(raw, blum::EAR_WIDTH);
       hearFrame(raw, pipe);
     }
     delay(1);
@@ -600,7 +600,7 @@ static void learnSave() {
     slots[i].used = true;
     snprintf(slots[i].name, NAME_LEN, "Flap %d", i + 1);
     slots[i].rec = learnRec;
-    slots[i].f.start(millis());
+    slots[i].f.start(millis(), true);
     saveSlot(i);
     char id[7];
     blum::idText(learnRec.link, id);

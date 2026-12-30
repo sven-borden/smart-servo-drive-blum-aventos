@@ -72,6 +72,25 @@ inline bool decodeExact(const uint8_t addr[5], const uint8_t* raw, int width, Fr
   return true;
 }
 
+// Listening to two switches at once. The chip needs the byte that comes last on
+// air to differ between its pipes ("The LSByte must be unique for all six
+// pipes", nRF24L01+ product specification, 7.6), and every press address ends
+// in 01: with both, pipe 0 hears nothing. So the chip compares the first four
+// bytes only, whose last one is the drive's own, and hands over the 01 as the
+// first byte of what follows.
+static const uint8_t EAR = 4, EAR_WIDTH = WIDTH + 1;
+inline void earRegister(const uint8_t link[LINK], uint8_t reg[EAR]) {
+  uint8_t air[5];
+  address(link, PIPE_PRESS, air);
+  for (int i = 0; i < EAR; i++) reg[i] = air[EAR - 1 - i];
+}
+inline bool earsClash(const uint8_t a[LINK], const uint8_t b[LINK]) { return a[LINK - 1] == b[LINK - 1]; }
+inline bool decodeEar(const uint8_t link[LINK], const uint8_t* raw, Frame& f) {
+  uint8_t air[5];
+  address(link, PIPE_PRESS, air);
+  return raw[0] == PIPE_PRESS && decodeExact(air, raw + 1, WIDTH, f);
+}
+
 // TYPE_DOWN or TYPE_UP for a switch's frame, else -1.
 inline int pressType(const uint8_t* p, int len) {
   if (len != SHORT_LEN && len != LONG_LEN) return -1;

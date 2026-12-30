@@ -75,8 +75,11 @@ class Flap {
   uint32_t answerMs = 0, sinceMs = 0;     // when; and since when it is closed, or not
   bool answered = false;                  // at least once since the start
 
-  void start(uint32_t now) {
+  // added: just recorded, not found after a start. If it is open, that very
+  // press opened it.
+  void start(uint32_t now, bool added = false) {
     *this = Flap();
+    added_ = added;
     sinceMs = now;
     nextAsk_ = now + 3000;
   }
@@ -143,7 +146,7 @@ class Flap {
     // Open, or neither open nor closed. The time counts either way, but only
     // an exact "open" ever leads to a warning or a send.
     if (state == UNKNOWN || state == CLOSED) {
-      bool found = state == UNKNOWN;   // it was open when the board started
+      bool found = state == UNKNOWN && !added_;   // it was open when the board started
       countFrom_ = pressed ? pressMs_ : now;
       notBefore_ = now;
       enter(OPEN, now);
@@ -331,7 +334,7 @@ class Flap {
   uint32_t moveMs_[MAX] = {};
   int nMoves_ = 0;
   uint32_t nextAsk_ = 0, countFrom_ = 0, notBefore_ = 0, warnUntil_ = 0, pressMs_ = 0, pausedUntil_ = 0;
-  bool pressPending_ = false, goSend_ = false, forced_ = false, acked_ = false, paused_ = false;
+  bool pressPending_ = false, goSend_ = false, forced_ = false, acked_ = false, paused_ = false, added_ = false;
   uint8_t silent_ = 0, odd_ = 0, checks_ = 0, tries_ = 0;
 };
 

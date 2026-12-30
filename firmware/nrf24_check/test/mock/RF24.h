@@ -1,6 +1,6 @@
 // A simulated nRF24L01+ with just the behaviour nrf24_check relies on: register
 // read-back, receive mode switched by CE, the 2-byte-address capture with CRC
-// off, the 5-byte exact-address capture with a fixed width, a 3-deep receive
+// off, the 4- or 5-byte exact-address capture with a fixed width, a 3-deep receive
 // FIFO, the received-power detector, and sending with acknowledgements.
 // Transmissions on air come from sim::air (test/sim.cpp fills it); what the
 // module sends goes to sim::onTx (test/sim.cpp answers it).
@@ -350,19 +350,26 @@ class RF24 {
   bool listening(const Regs& r) const { return r.powered && r.rx && sim::pinLevel[ce_ & 63]; }
   // Auto-acknowledge on any pipe forces the chip's CRC on, whatever EN_CRC says.
   bool promiscuous(const Regs& r) const { return r.aw == 2 && !r.crc && !r.enAA; }
-  bool exactMode(const Regs& r) const { return r.aw == 5 && !r.crc && !r.enAA; }
+  bool exactMode(const Regs& r) const { return r.aw >= 4 && !r.crc && !r.enAA; }
 
-  // The pipe whose 5-byte address the frame starts with, or -1. Registers
+  // The pipe whose whole address the frame starts with, or -1. Registers
   // hold the address lowest byte first; it goes on air highest byte first.
+  // "The LSByte must be unique for all six pipes" (nRF24L01+ product
+  // specification, 7.6): of two pipes that share it, the lower one is deaf, as
+  // pipe 0 was at the cabinets from 28 to 30.12.2026.
   static int exactPipe(const Regs& r, const std::vector<uint8_t>& b) {
-    if (b.size() < 5) return -1;
+    if (b.size() < r.aw) return -1;
+    auto lowest = [&](int p) { return p < 2 ? r.pipe[p][0] : r.last[p]; };
     for (int p = 0; p < 6; p++) {
       if (!(r.en & (1 << p))) continue;
+      bool deaf = false;
+      for (int q = p + 1; q < 6; q++) deaf |= (r.en & (1 << q)) && lowest(q) == lowest(p);
+      if (deaf) continue;
       uint8_t reg[5];
       memcpy(reg, r.pipe[p < 2 ? p : 1], 5);
-      if (p >= 2) reg[0] = r.last[p];
+      reg[0] = lowest(p);
       bool same = true;
-      for (int k = 0; k < 5; k++) same &= b[k] == reg[4 - k];
+      for (int k = 0; k < r.aw; k++) same &= b[(size_t)k] == reg[r.aw - 1 - k];
       if (same) return p;
     }
     return -1;
@@ -388,13 +395,13 @@ class RF24 {
                    r.listenSince + 130 <= t.startUs;
       if (!heard) continue;
       if (exact) {
-        // A 5-byte address match, then `width` bytes; frames that start while
+        // A whole address match, then `width` bytes; frames that start while
         // the chip is still taking in those bytes are lost.
         if (t.startUs < r.busyUntil) continue;
         int p = exactPipe(r, t.bytes);
         if (p < 0) continue;
-        push(r, (uint8_t)p, t.bytes.data() + 5, t.bytes.size() - 5);
-        r.busyUntil = t.startUs + (8 + 40 + r.width * 8) / (t.twoM ? 2 : 1);
+        push(r, (uint8_t)p, t.bytes.data() + r.aw, t.bytes.size() - r.aw);
+        r.busyUntil = t.startUs + (8 + r.aw * 8 + r.width * 8) / (t.twoM ? 2 : 1);
         continue;
       }
       // Pipe 0 (on air 00 AA): the noise before the preamble read as 00.

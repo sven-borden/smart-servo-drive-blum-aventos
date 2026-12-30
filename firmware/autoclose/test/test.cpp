@@ -8,7 +8,8 @@ static int failures = 0, checks = 0;
 
 struct Log : flap::Sink {
   std::vector<flap::Kind> all;
-  void event(flap::Kind k, int) override { all.push_back(k); }
+  int last = 0;   // the value of the latest
+  void event(flap::Kind k, int v) override { all.push_back(k); last = v; }
   int count(flap::Kind k) const { int n = 0; for (auto x : all) n += x == k; return n; }
 };
 
@@ -56,6 +57,31 @@ int main() {
     b.run(30000);
     CHECK(b.sends == 1 && b.f.state == CLOSED && b.log.count(K_AUTOCLOSED) == 1);
     CHECK(b.lastSend - opened >= 305000 && b.lastSend - opened < 307000);
+  }
+  for (bool added : {false, true}) {   // open at the first answer: found so after a start, opened by the recorded press if just added
+    Bench b;
+    b.f.start(b.t, added);
+    b.real = blum::OPEN;
+    b.run(5000);
+    CHECK(b.f.state == OPEN && b.log.count(K_OPENED) == 1 && b.log.last == (added ? 0 : 1));
+  }
+  {  // listening to two switches: the lowest byte tells them apart, and the press address is checked whole
+    const uint8_t left[3] = {0x20, 0x34, 0x57};
+    blum::Recording r = blum::firstFlap();
+    uint8_t a[blum::EAR], c[blum::EAR];
+    blum::earRegister(r.link, a);
+    blum::earRegister(left, c);
+    CHECK(a[0] == 0xF3 && a[3] == 0xDD && a[0] != c[0]);
+    CHECK(!blum::earsClash(r.link, left) && blum::earsClash(left, left));
+    for (uint8_t pipe : {blum::PIPE_PRESS, blum::PIPE_STATE}) {
+      uint8_t air[5], bits[48] = {0};
+      blum::address(r.link, pipe, air);
+      esb::encode(bits, sizeof bits, 0, air, 5, r.up, blum::LONG_LEN, 1, false);
+      blum::Frame f;
+      CHECK(blum::decodeEar(r.link, bits + blum::EAR, f) == (pipe == blum::PIPE_PRESS));
+      if (pipe == blum::PIPE_PRESS) CHECK(f.len == blum::LONG_LEN && !memcmp(f.p, r.up, blum::LONG_LEN));
+      CHECK(!blum::decodeEar(left, bits + blum::EAR, f));
+    }
   }
   {  // the same across the 49.7 day turn of millis()
     Bench b(0xFFFFFFFFu - 100000);

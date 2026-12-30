@@ -925,7 +925,7 @@ pre:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 <div class="bc-prose">
 <p>The board sends one zero byte to pipe <code class="nw">02</code>. That is no command of Blum’s and moves nothing. The drive puts the position into its acknowledgement. <span class="bc-badge">Measured</span></p>
 <p>The board asks three times, 60 ms apart, and believes the last answer. A Nordic receiver has to load the content of its next acknowledgement in advance, so the first answer may date from before the flap moved. <span class="bc-badge bc-badge--planned">Inferred</span></p>
-<p>Any other last byte than <code class="nw">01</code> or <code class="nw">03</code> has never been seen. The board calls it odd and sends nothing on it.</p>
+<p>Two other last bytes came up in the first days at the cabinets, once each: <code class="nw">02</code> and <code class="nw">00</code>. Both times the flap was closed at the question before and at the one 15 seconds later. <span class="bc-badge">Measured</span> So it was probably moving when the board asked. <span class="bc-badge bc-badge--planned">Inferred</span> The board calls any other byte than <code class="nw">01</code> and <code class="nw">03</code> odd and sends nothing on it.</p>
 </div>
 </section>
 
@@ -1010,7 +1010,8 @@ pre:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 <tr><td>Clones with the chip Si24R1 are said to ask for no acknowledgement when one is wanted</td><td data-h="The code"><div>Nothing. The drive does acknowledge this module. <span class="bc-badge">Measured</span> The command <code class="nw">self</code> of <code class="nw">firmware/nrf24_check</code> can test another one with the help of a second module.</div></td></tr>
 </tbody>
 </table>
-<div class="bc-prose"><p>One limit is not the clone’s: the chip compares only two whole addresses at a time. What this means with more than two flaps is on the page about <a href="board.html#several">the board</a>.</p></div>
+<div class="bc-prose"><p>Two limits are not the clone’s. The chip compares only two whole addresses at a time. What this means with more than two flaps is on the page about <a href="board.html#several">the board</a>. And the last address byte has to differ between the two: “The LSByte must be unique for all six pipes”, says Nordic’s <a href="https://cdn.sparkfun.com/assets/home_page_posts/2/6/7/3/nRF24L01P.pdf">product specification</a> in chapter 7.6. <span class="bc-badge bc-badge--active">Published</span></p>
+<p>All press addresses end in <code class="nw">01</code>. With two of them, firmware 1.3.0 no longer heard the first flap’s switch at the cabinets, while it heard the second one’s. <span class="bc-badge">Measured</span> Since 1.3.1 the chip compares only the first four bytes, whose last one belongs to the drive, and the program checks the <code class="nw">01</code> itself. If two drives share that byte too, one of them is found by the question each minute.</p></div>
 </section>
 
 <section id="decode">
@@ -1056,7 +1057,7 @@ int main() {
 <h2>What is not known</h2>
 <div class="bc-prose">
 <ul>
-<li>What the drive answers while the flap moves, when it stopped halfway, or when it was moved by hand.</li>
+<li>What the drive answers during a whole movement, when the flap stopped halfway, or when it was moved by hand. <a href="#position">Two answers</a> suggest that it does not say “open” all the way.</li>
 <li>What a press does while the flap is moving.</li>
 <li>Whether the drive answers after a power cut before the switch has been pressed once. Blum says that the flap stays where it is and that a press wakes the drive.</li>
 <li>Which of the two frames starts the movement. The code relies on the short one alone doing nothing.</li>
@@ -1070,7 +1071,7 @@ int main() {
 </div>
 <footer class="src">
 <span class="bc-endmark" role="img" aria-label="End"></span>
-<p>Describes firmware 1.3.0, as of 28.12.2026. Written from <code class="nw">firmware/autoclose/blum.h</code>, <code class="nw">firmware/autoclose/esb.h</code>, <code>firmware/autoclose/autoclose.ino</code>, <code>firmware/nrf24_check/README.md</code>, <code class="nw">research/README.md</code> and the six files in <code class="nw">research/cabinet</code>, decoded anew.</p>
+<p>Describes firmware 1.3.1, as of 30.12.2026. Written from <code class="nw">firmware/autoclose/blum.h</code>, <code class="nw">firmware/autoclose/esb.h</code>, <code>firmware/autoclose/autoclose.ino</code>, <code>firmware/nrf24_check/README.md</code>, <code class="nw">research/README.md</code> and the six files in <code class="nw">research/cabinet</code>, decoded anew.</p>
 </footer>
 </main>
 </body>

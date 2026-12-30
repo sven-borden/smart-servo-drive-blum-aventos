@@ -689,6 +689,40 @@ static void scenario(const std::string& name) {
     press(one());
     runFor(5);
     expect(logCount("51A7F3 press") == 1, "then the first two are heard again");
+  } else if (name == "two switches at once") {
+    cabinets.push_back(flapNew(1));
+    cabinets.push_back(flapNew(2));   // its address ends like the second one's
+    start();
+    known(1);
+    known(2);
+    runFor(5);
+    expect(ears[0] == 0 && ears[1] == 1, "the first two are listened to");
+    for (int k = 0; k < 3; k++)
+      for (int i = 0; i < 2; i++) {
+        press(cabinets[(size_t)i]);
+        runFor(1);
+        expect(slots[i].presses.heard == (uint32_t)k + 1, "each press of either switch is heard");
+        runFor(29);
+      }
+    expect(slots[0].presses.missed + slots[1].presses.missed == 0, "none is missed by the switch's own count");
+    expect(one().open && cabinets[1].open, "both are open");
+    while (slots[0].f.state != flap::WARNING && millis() < 900000) runFor(0.1);
+    runFor(1);
+    press(one());
+    runFor(1);
+    expect(slots[0].f.state == flap::OPEN && one().boardPresses == 0, "in its warning, the first one's switch is heard too");
+    // The first is taken out: the two that are left end in the same byte.
+    runFor(600);
+    post("/act", {{"do", "remove"}, {"flap", "51A7F3"}});
+    runFor(5);
+    expect(ears[0] == 1 && ears[1] < 0, "of two that the chip cannot tell apart, it listens to one");
+    uint32_t before = slots[1].presses.heard;
+    press(cabinets[1]);
+    press(cabinets[2]);
+    runFor(2);
+    expect(slots[1].presses.heard == before + 1 && !slots[2].presses.heard, "that one is still heard");
+    runFor(420);
+    expect(!cabinets[1].open && !cabinets[2].open && cabinets[2].boardPresses == 1, "the other is found open and closed");
   } else if (name == "close now, then nothing") {
     start();
     post("/set", {{"flap", "51A7F3"}, {"key", "auto"}, {"value", "0"}});
@@ -1023,7 +1057,7 @@ int main(int argc, char** argv) {
                        "add a flap on a noisy air", "add a flap, nobody presses", "six flaps", "used all evening", "website",
                        "website down", "home network lost", "weeks",
                        "a silent drive beside another", "neither open nor closed", "the last moment", "a button that sticks", "pressed during the question",
-                       "silent after the press", "closed by the third switch", "close now, then nothing", "while adding a flap",
+                       "silent after the press", "closed by the third switch", "two switches at once", "close now, then nothing", "while adding a flap",
                        "values that make no sense", "the page under another name", "the website is changed", "after 50 days",
                        "kept open for an hour", "the hour without the website", "watched", "two home networks",
                        "a wrong password", "set up over USB", "one network from an earlier version"};
