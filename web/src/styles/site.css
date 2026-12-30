@@ -165,9 +165,10 @@ main > *, .stack > *, .panel > * {
 .flat {
   display: contents;
 }
-/* Said below the part that was tapped. */
+/* Said below the part that was tapped, and brought into view with room around it. */
 main > .bc-field__error {
   margin-top: calc(-1 * var(--space-3));
+  scroll-margin-block: var(--space-5);
 }
 .head {
   display: flex;
