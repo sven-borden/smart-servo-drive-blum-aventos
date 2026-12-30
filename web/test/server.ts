@@ -57,10 +57,14 @@ export async function start(schema: string) {
       cookie = r.headers.get("set-cookie")?.split(";")[0] ?? "";
       return r;
     },
+    /** The key on the page that a form of /board leads to, if it shows one. */
+    async shown(answer: Response) {
+      const html = await (await visit(answer.headers.get("location")!)).text();
+      return /<p class="key"[^>]*>([\w-]{32})<\/p>/.exec(html)?.[1];
+    },
     /** Connects a board through the page and returns its key. */
     async key(name = "Kitchen") {
-      const html = await (await send("/board", { act: "add", name })).text();
-      return /<p class="key"[^>]*>([\w-]{32})<\/p>/.exec(html)![1]!;
+      return (await this.shown(await send("/board", { act: "add", name })))!;
     },
     async stop() {
       child.kill();

@@ -11,7 +11,13 @@ let error = hash ? "" : "FLAPS_GATE_PASSPHRASE_HASH is not set on the server.";
 
 if (hash && Astro.request.method === "POST") {
   const from = visitor(Astro.request.headers, Astro.clientAddress);
-  const given = String((await Astro.request.formData()).get("passphrase") ?? "").slice(0, 200);
+  const form = await Astro.request.formData();
+  // "Forget the passphrase on this device", from the settings.
+  if (form.has("leave")) {
+    Astro.cookies.delete(COOKIE, { path: "/" });
+    return Astro.redirect("/enter?left", 303);
+  }
+  const given = String(form.get("passphrase") ?? "").slice(0, 200);
   if (limiter.blocked(from)) {
     Astro.response.status = 429;
     error = "Too many tries. Wait 15 minutes.";
@@ -35,6 +41,7 @@ if (hash && Astro.request.method === "POST") {
 
 <Page title="Enter" menu={false}>
   <h1 class="h2 bc-point">Flaps</h1>
+  {Astro.url.searchParams.has("left") && !error && <p class="muted" role="status">This device has forgotten the passphrase.</p>}
   <form class="panel panel--narrow" method="post">
     <div class="bc-field">
       <label class="bc-field__label" for="passphrase">Passphrase</label>

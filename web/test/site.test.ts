@@ -71,8 +71,9 @@ test("the site", { skip: !url && "TEST_DATABASE_URL is not set" }, async (t) => 
     assert.ok(text.endsWith("\nend\n"));
     const page = await (await s.visit("/")).text();
     assert.match(page, /Flap 1/);
-    assert.match(page, /One flap is open/);
+    assert.match(page, /Flap 1 is open/, "the headline names the flap");
     assert.match(page, /It closes by itself in 4 min/);
+    assert.match(page, /The board has these settings/, "they are the board's own: nothing is on its way");
   });
 
   await t.test("stores an event once, however often it is sent", async () => {
@@ -86,12 +87,15 @@ test("the site", { skip: !url && "TEST_DATABASE_URL is not set" }, async (t) => 
   await t.test("gives the board the settings changed on the site", async () => {
     const { rows } = await s.db.query("select id from boards");
     const board = String(rows[0].id);
-    assert.equal((await s.send("/settings", { act: "flap", board, flap: "51A7F3", name: "Gläser <oben>", width: "90" })).status, 303);
+    const saved = await s.send("/settings", { act: "flap", board, flap: "51A7F3", name: "Gläser <oben>", width: "90" });
+    assert.equal(saved.status, 303);
+    assert.equal(saved.headers.get("location"), `/settings?at=f-${board}-51A7F3&said=saved#f-${board}-51A7F3`, "back to the cabinet, not to the top");
+    assert.match(await (await s.visit(saved.headers.get("location")!)).text(), /<span class="bc-status bc-status--success" role="status">\s*Saved\s*<\/span>/);
     assert.equal((await s.send("/", { board, flap: "51A7F3", minutes: "7.5" })).headers.get("location"), `/?flap=${board}-51A7F3`);
     assert.equal((await s.send("/", { board, flap: "51A7F3", auto: "off" })).status, 303);
     assert.equal((await s.send("/settings", { act: "warning", board, warn: "10" })).status, 303);
     const page = await (await s.visit("/")).text();
-    assert.match(page, /takes this within 30 s/);
+    assert.match(page, /On its way to the board\. It confirms within a minute\./);
     assert.ok(page.includes("Gläser &lt;oben&gt;"));
     assert.match(page, /class="cab w90"/);
     const text = await (await sync(message({ rev: 1 }))).text();
@@ -113,6 +117,7 @@ test("the site", { skip: !url && "TEST_DATABASE_URL is not set" }, async (t) => 
     assert.match(text, /rev 6\n/);
     assert.match(text, /set warn 20\n/);
     assert.match(text, /delay 600\n/);
+    assert.match(await (await s.visit("/")).text(), /The board has these settings/, "what the board changed is not on its way to the board");
   });
 
   await t.test("takes it once, even if the answer got lost", async () => {
@@ -192,7 +197,10 @@ test("the site", { skip: !url && "TEST_DATABASE_URL is not set" }, async (t) => 
     const page = await (await s.visit("/")).text();
     assert.match(page, /No news from the board/);
     assert.match(page, /For 10 min\. It goes on closing/);
-    assert.match(page, /Last seen open/);
+    // What it said last, with the time, and not as if the flap had stayed open since.
+    assert.match(page, /Open (at|on \d\d\.\d\d\.\d{4} at) \d\d:\d\d</);
+    assert.match(page, /The board was to close it (at|on \d\d\.\d\d\.\d{4} at) \d\d:\d\d; it does that without this site\./);
+    assert.doesNotMatch(page, /Keep open for 1 h|<progress/);
   });
 
   await t.test("shows the history in pages", async () => {
@@ -208,9 +216,16 @@ test("the site", { skip: !url && "TEST_DATABASE_URL is not set" }, async (t) => 
 
   await t.test("a new key ends the old one", async () => {
     const { rows } = await s.db.query("select id from boards");
-    const html = await (await s.send("/board", { act: "key", board: String(rows[0].id) })).text();
-    assert.match(html, /class="key"/);
+    await s.send("/board", { act: "key", board: String(rows[0].id) });
+    assert.equal((await sync(message())).status, 200, "not without the tick");
+    const made = await s.send("/board", { act: "key", sure: "on", board: String(rows[0].id) });
+    assert.equal(made.status, 303, "the key is not in the form's own answer, which a reload would send again");
+    const fresh = await s.shown(made);
+    assert.ok(fresh);
+    assert.equal(await s.shown(made), undefined, "shown once");
+    assert.match(await (await s.visit(made.headers.get("location")!)).text(), /The key was shown once/);
     assert.equal((await sync(message())).status, 401);
+    assert.equal((await sync(message(), fresh)).status, 200);
     await s.send("/board", { act: "remove", board: String(rows[0].id) });
     assert.equal((await s.db.query("select 1 from boards")).rowCount, 1, "not without the tick");
     await s.send("/board", { act: "remove", sure: "on", board: String(rows[0].id) });

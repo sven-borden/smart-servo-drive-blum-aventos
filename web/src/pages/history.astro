@@ -15,7 +15,8 @@ const days = Map.groupBy(rows.slice(0, PAGE), (e) => day(e.at));
     <h1 class="h2 bc-point">History</h1>
     {rows.length > 0 && <a class="bc-btn bc-btn--secondary" href="/history.csv" download>Download as a file</a>}
   </div>
-  <div class="stack" data-live="history">
+  <a class="bc-btn bc-btn--primary fresh" id="fresh" href="/history" hidden>New lines</a>
+  <div class="stack" data-live="history" data-calm>
     <dl class="bc-stats three">
       <div class="bc-stat"><dt class="bc-stat__label">Openings, 30 days</dt><dd class="bc-stat__value">{month.opened}</dd></div>
       <div class="bc-stat"><dt class="bc-stat__label">Closed by the board</dt><dd class="bc-stat__value">{month.autoclosed}</dd></div>

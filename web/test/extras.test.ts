@@ -87,17 +87,25 @@ test("the extras", { skip: !url && "TEST_DATABASE_URL is not set" }, async (t) =
 
   await t.test("the cabinets change places", async () => {
     const order = async () => [...(await home()).matchAll(/<b class="label">(\w+)<\/b>/g)].map((m) => m[1]).join(" ");
-    assert.equal(await order(), "Glasses Pantry Plates", "by name, until somebody says how they hang");
-    await s.send("/settings", { act: "right", board, flap: "51A7F3" });
-    assert.equal(await order(), "Pantry Glasses Plates");
-    await s.send("/settings", { act: "left", board, flap: "273456" });
-    assert.equal(await order(), "Pantry Plates Glasses");
-    await s.send("/settings", { act: "right", board, flap: "51A7F3" });
+    const asks = /Do the cabinets hang in this order\?/;
+    assert.equal(await order(), "Glasses Plates Pantry", "as the board lists them, whatever their names, until somebody says how they hang");
+    assert.match(await home(), asks);
+    assert.match(await home("/settings"), /This order is right/);
+    assert.equal((await s.send("/", { board, order: "right" })).headers.get("location"), "/");
+    assert.equal(await order(), "Glasses Plates Pantry");
+    assert.doesNotMatch(await home(), asks, "somebody has said so");
+    assert.doesNotMatch(await home("/settings"), /This order is right/);
+    const moved = await s.send("/settings", { act: "right", board, flap: "51A7F3" });
+    assert.equal(moved.headers.get("location"), `/settings?at=f-${board}-51A7F3&said=moved#f-${board}-51A7F3`);
+    assert.equal(await order(), "Plates Glasses Pantry");
     await s.send("/settings", { act: "left", board, flap: "AB12CD" });
+    assert.equal(await order(), "Plates Pantry Glasses");
+    await s.send("/settings", { act: "right", board, flap: "51A7F3" });
+    await s.send("/settings", { act: "left", board, flap: "273456" });
     await s.send("/settings", { act: "left", board, flap: "FFFFFF" });
-    assert.equal(await order(), "Pantry Plates Glasses", "the ends stay the ends");
-    await sync(message({ flaps: [...message().flaps, flap("0A0B0C", "Cups")] }));
-    assert.equal(await order(), "Pantry Plates Glasses Cups", "a new one hangs on the right");
+    assert.equal(await order(), "Plates Pantry Glasses", "the ends stay the ends");
+    await sync(message({ flaps: [...message().flaps, flap("0A0B0C", "Aprons")] }));
+    assert.equal(await order(), "Plates Pantry Glasses Aprons", "a new one hangs on the right, whatever its name");
     await sync(message());
     assert.equal((await s.db.query("select rev from boards")).rows[0].rev, 1, "the board has nothing to do with it");
   });
@@ -115,14 +123,16 @@ test("the extras", { skip: !url && "TEST_DATABASE_URL is not set" }, async (t) =
     let page = await home();
     assert.match(page, /It is not closed by itself before \d\d:\d\d\./);
     assert.match(page, /Let it close by itself again/);
-    assert.match(page, /The board takes this within 30 s/);
+    assert.match(page, /On its way to the board/);
     const line = (await sync(open)).find((l) => l.startsWith("flap 51A7F3 hold "))!;
     assert.ok(Number(line.split(" ").at(-1)) > 3590, line);
     await sync({ ...open, flaps: open.flaps.map((f, i) => (i ? f : { ...f, left: -1, hold: 3580 })) });
     page = await home();
     assert.match(page, /The board has these settings/);
     await s.send("/", { board, flap: "51A7F3", hold: "off" });
-    assert.match(await home(), /The board takes this within 30 s/);
+    page = await home();
+    assert.match(page, /On its way to the board/);
+    assert.match(page, /The board counts the 5 min again when it has heard this\./);
     assert.ok((await sync(message())).includes("flap 51A7F3 hold 0"));
   });
 
@@ -135,7 +145,7 @@ test("the extras", { skip: !url && "TEST_DATABASE_URL is not set" }, async (t) =
     assert.ok(id > 0);
     assert.deepEqual(await (await push({ act: "on", subscription: { endpoint, keys } })).json(), { id }, "the same phone again");
     assert.deepEqual(await (await push({ act: "find", endpoint })).json(), { id });
-    assert.match(await home("/settings"), /1 device receives/);
+    assert.match(await home("/settings"), /1 device receives[^]*since \d\d\.\d\d\.\d{4}, \d\d:\d\d</);
     await push({ act: "off", endpoint });
     assert.deepEqual(await (await push({ act: "find", endpoint })).json(), {});
     assert.deepEqual(await (await push({ act: "test", endpoint })).json(), { sent: false });
@@ -165,7 +175,8 @@ test("the extras", { skip: !url && "TEST_DATABASE_URL is not set" }, async (t) =
     await sync(blocked);
     await until(() => mobile.got.length > 0, "no message came");
     assert.deepEqual(mobile.got.map((m) => m.note.title), ["Glasses did not close"]);
-    assert.match(await home(), /One flap did not close[^]*Message sent at \d\d:\d\d\./);
+    assert.match(mobile.got[0]!.note.body, /^(At|On \d\d\.\d\d\.\d{4} at) \d\d:\d\d, something kept it from closing\. /, "with the time: it may be read much later");
+    assert.match(await home(), /Glasses did not close[^]*Message sent at \d\d:\d\d\./);
     await sync(blocked);
     await site.tell();
     assert.equal(mobile.got.length, 1, "not again for the same");
@@ -202,6 +213,7 @@ test("the extras", { skip: !url && "TEST_DATABASE_URL is not set" }, async (t) =
     await site.tell(long);
     await site.tell(long);
     assert.deepEqual(mobile.got.map((m) => m.note.title), ["No news from the board"]);
+    assert.match(mobile.got[0]!.note.body, /^Its last call was (at|on \d\d\.\d\d\.\d{4} at) \d\d:\d\d\. /);
     assert.match(await home(), /No news from the board[^]*Message sent at/);
     await sync(message());
     assert.equal((await s.db.query("select told_at from boards")).rows[0].told_at, null);
@@ -222,7 +234,8 @@ test("the extras", { skip: !url && "TEST_DATABASE_URL is not set" }, async (t) =
     await s.send("/settings", { act: "flap", board, flap: "273456", name: '=1+1;"x"' });
     await s.db.query("insert into events values ($1, 1, 1, '2026-12-24T17:05:09Z', '51A7F3', 'autoclosed', 0), ($1, 1, 2, '2026-12-24T18:00:00Z', '273456', 'opened', 0)", [board]);
     const r = await s.visit("/history.csv");
-    assert.match(r.headers.get("content-disposition")!, /^attachment; filename="flaps-\d{4}-\d\d-\d\d\.csv"$/);
+    const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Zurich" }).format(new Date());
+    assert.equal(r.headers.get("content-disposition"), `attachment; filename="flaps-${today}.csv"`, "the Swiss day, also between midnight and 1 or 2 in the morning");
     const text = Buffer.from(await r.arrayBuffer()).toString();
     assert.equal(text, [
       "\uFEFFDate;Time;Board;Flap;What happened",

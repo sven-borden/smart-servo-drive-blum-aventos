@@ -90,6 +90,12 @@ export async function boards(): Promise<Board[]> {
 export async function flaps(): Promise<Flap[]> {
   return (await db().query<Flap>("select * from flaps where removed_at is null order by board_id, place, name, id")).rows;
 }
+// The site cannot know how the cabinets hang. Until somebody says so, a flap's
+// place is this number or more: new ones line up on the right, in the order the
+// board lists them. Arranged cabinets count from 1.
+const UNPLACED = 1000;
+/** True once somebody has put a board's cabinets in order, or has said that the order is right. */
+export const arranged = (own: Flap[]) => own.some((flap) => flap.place < UNPLACED);
 
 // ---------- the board's key ----------
 
@@ -149,17 +155,28 @@ export async function setHold(boardId: number, id: string, hold: boolean): Promi
 export async function setWidth(boardId: number, id: string, width: number): Promise<void> {
   await db().query("update flaps set width = $3 where board_id = $1 and id = $2", [boardId, id, width]);
 }
-/** Changes places with the neighbour on the left (-1) or on the right (1). */
-export async function moveFlap(boardId: number, id: string, by: -1 | 1): Promise<void> {
+/** Numbers a board's cabinets from the left, after `change` has moved them; nothing happens if it says false. */
+async function arrange(boardId: number, change: (order: string[]) => boolean): Promise<void> {
   await transaction(async (c) => {
     await c.query("select 1 from boards where id = $1 for update", [boardId]);
     const { rows } = await c.query<{ id: string }>("select id from flaps where board_id = $1 and removed_at is null order by place, name, id", [boardId]);
     const order = rows.map((row) => row.id);
-    const at = order.indexOf(id);
-    if (at < 0 || !order[at + by]) return;
-    order.splice(at + by, 0, ...order.splice(at, 1));
+    if (!change(order)) return;
     await c.query("update flaps f set place = o.place from unnest($2::text[]) with ordinality o (id, place) where f.board_id = $1 and f.id = o.id", [boardId, order]);
   });
+}
+/** Changes places with the neighbour on the left (-1) or on the right (1). */
+export async function moveFlap(boardId: number, id: string, by: -1 | 1): Promise<void> {
+  await arrange(boardId, (order) => {
+    const at = order.indexOf(id);
+    if (at < 0 || !order[at + by]) return false;
+    order.splice(at + by, 0, ...order.splice(at, 1));
+    return true;
+  });
+}
+/** The cabinets hang as the page shows them. */
+export async function keepOrder(boardId: number): Promise<void> {
+  await arrange(boardId, (order) => order.length > 0);
 }
 
 // ---------- the exchange ----------
@@ -177,7 +194,10 @@ export async function sync(key: string, m: Message): Promise<string | undefined>
 
     // Settings changed on the board win, and those of a board met for the first
     // time. A change that was taken already comes again if the answer got lost:
-    // by then the site's may be newer.
+    // by then the site's may be newer. Where the board wins, the site then holds
+    // what the board has, under the number that the answer gives it: so
+    // "board_rev" is that number at once, and no page says that the board still
+    // has to take something.
     const boardWins = (m.dirty && !board.taken) || board.rev === 0;
     await c.query(
       `update boards set last_seen = now(), started_at = now() - make_interval(secs => $2), firmware = $3, module_ok = $4,
@@ -186,25 +206,27 @@ export async function sync(key: string, m: Message): Promise<string | undefined>
     );
     if (boardWins)
       await c.query(
-        "update boards set warn_s = $2, rev = greatest(rev, $3) + 1, edit_boot = $4, edit_number = $5 where id = $1",
+        "update boards set warn_s = $2, rev = greatest(rev, $3) + 1, board_rev = greatest(rev, $3) + 1, edit_boot = $4, edit_number = $5 where id = $1",
         [board.id, m.warn, m.rev, m.boot, m.edit],
       );
 
     for (const flap of m.flaps) {
       await c.query(
-        `insert into flaps as f (board_id, id, name, auto_close, delay_s, state, state_since, closes_at, answered_at, listened, heard, missed, trouble, held_until)
+        `insert into flaps as f (board_id, id, name, auto_close, delay_s, state, state_since, closes_at, answered_at, listened, heard, missed, trouble, held_until, place)
          values ($1, $2, $3, $4, $5, $6, now() - make_interval(secs => $7),
            case when $8 >= 0 then now() + make_interval(secs => $8) end,
            case when $9 >= 0 then now() - make_interval(secs => $9) end, $10, $11, $12, $14,
-           case when $15 > 0 then now() + make_interval(secs => $15) end)
+           case when $15 > 0 then now() + make_interval(secs => $15) end,
+           (select coalesce(max(place), $16::int - 1) + 1 from flaps where board_id = $1 and removed_at is null))
          on conflict (board_id, id) do update set
            name = case when $13 then excluded.name else f.name end,
            auto_close = case when $13 then excluded.auto_close else f.auto_close end,
            delay_s = case when $13 then excluded.delay_s else f.delay_s end,
-           state = excluded.state, state_since = excluded.state_since, closes_at = excluded.closes_at,
+           state = excluded.state, state_since = excluded.state_since,
+           closes_at = case when excluded.state = 'warning' then coalesce(excluded.closes_at, f.closes_at) else excluded.closes_at end,
            answered_at = excluded.answered_at, listened = excluded.listened, heard = excluded.heard, missed = excluded.missed, trouble = excluded.trouble,
            held_until = excluded.held_until, told_at = case when excluded.state = 'blocked' then f.told_at end, removed_at = null`,
-        [board.id, flap.id, boardName(flap.name) || flap.id, flap.auto, flap.delay, flap.state, flap.for, flap.left, flap.asked, flap.ears, flap.heard, flap.missed, boardWins, flap.trouble, flap.hold],
+        [board.id, flap.id, boardName(flap.name) || flap.id, flap.auto, flap.delay, flap.state, flap.for, flap.left, flap.asked, flap.ears, flap.heard, flap.missed, boardWins, flap.trouble, flap.hold, UNPLACED],
       );
     }
     await c.query("update flaps set removed_at = now() where board_id = $1 and removed_at is null and not (id = any($2))", [
@@ -222,6 +244,15 @@ export async function sync(key: string, m: Message): Promise<string | undefined>
       );
       ack = Math.max(ack, e.seq);
     }
+    // While the board warns it counts no time, so "closes_at" stays what it was:
+    // the moment the time was up. The event says more exactly when the warning
+    // began, and the page counts the seconds of the warning from there.
+    await c.query(
+      `update flaps f set closes_at = w.at
+       from (select flap_id, max(at) as at from events where board_id = $1 and kind = 'warning' and at > now() - interval '2 minutes' group by flap_id) w
+       where f.board_id = $1 and f.id = w.flap_id and f.state = 'warning' and f.removed_at is null`,
+      [board.id],
+    );
 
     const settings = (await c.query<Omit<Settings, "flaps">>("select rev, warn_s from boards where id = $1", [board.id])).rows[0]!;
     const list = await c.query<Settings["flaps"][number]>(

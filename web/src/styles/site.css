@@ -21,8 +21,42 @@
 .wide {
   --page: 960px;
 }
-[data-theme="dark"] {
-  color-scheme: dark;
+/* The device's dark setting, with no script to wait for. These are the brand's
+   dark tokens, word for word: borden.css has them for a page that sets
+   data-theme, and a test compares the two. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --surface: #141011;
+    --surface-raised: #1E1719;
+    --surface-tint: #3A1721;
+    --line: #372B2E;
+    --line-strong: #7F7074;
+    --ink: #F4EDEE;
+    --ink-muted: #AC9DA1;
+    --bordeaux: #6E1428;
+    --bordeaux-deep: #4A0C1A;
+    --on-bordeaux: #FBF6F7;
+    --rose: #E9A3B3;
+    --action: #B5335A;
+    --action-hover: #C4476B;
+    --on-action: #FFFFFF;
+    --link: #EB9DB0;
+    --focus: var(--link);
+    --success: #7FD1C4;
+    --success-soft: #0F2725;
+    --warning: #E5BE6A;
+    --warning-soft: #2E2408;
+    --danger: #F3A294;
+    --danger-soft: #35140E;
+    --info: #9CC3E6;
+    --info-soft: #122535;
+    --chart-1: #F0B3C1;
+    --chart-2: #CC5D77;
+    --chart-3: #6F6266;
+    --chart-4: #3D3235;
+    --shadow-overlay: 0 1px 2px rgba(0,0,0,0.4), 0 12px 32px rgba(0,0,0,0.5);
+  }
 }
 * {
   box-sizing: border-box;
@@ -63,8 +97,29 @@ a:not([class]) {
   font: 500 15px/20px var(--font-sans);
   text-decoration: none;
 }
-.top a:hover {
-  color: var(--ink);
+/* A touch screen keeps "pointer over it" on what was tapped last: tints are for devices that have a pointer. */
+@media (hover: hover) {
+  .top a:hover {
+    color: var(--ink);
+  }
+  a.cab:hover .front {
+    fill: var(--surface-tint);
+  }
+  .step button:hover:not([aria-disabled="true"]) {
+    background: var(--surface-tint);
+  }
+}
+@media (hover: none) {
+  .bc-btn--primary:hover {
+    background: var(--action);
+  }
+  .bc-btn--secondary:hover {
+    background: none;
+  }
+}
+/* Two quick taps are two taps, not a zoom. Two fingers still zoom. */
+.top a, .bc-btn, .switch, .step button, a.cab, summary {
+  touch-action: manipulation;
 }
 .top a[aria-current] {
   border-color: var(--link);
@@ -103,6 +158,17 @@ main > *, .stack > *, .panel > * {
   color: var(--ink-muted);
   font: 400 15px/22px var(--font-sans);
 }
+.caption.muted {
+  font: 400 13px/18px var(--font-sans);
+}
+/* Its children stand in the grid around it: a part that the page replaces, and that may be empty. */
+.flat {
+  display: contents;
+}
+/* Said below the part that was tapped. */
+main > .bc-field__error {
+  margin-top: calc(-1 * var(--space-3));
+}
 .head {
   display: flex;
   flex-wrap: wrap;
@@ -116,6 +182,10 @@ main > *, .stack > *, .panel > * {
   gap: var(--space-4);
   padding-top: var(--space-4);
   border-top: var(--hairline) solid var(--line);
+}
+/* Where the page goes back to after a form. */
+.settings, .target {
+  scroll-margin-top: var(--space-4);
 }
 .settings > .wide {
   grid-column: 1 / -1;
@@ -147,7 +217,7 @@ main > *, .stack > *, .panel > * {
   background: var(--surface);
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-lg);
-  font: 400 15px/22px var(--font-mono);
+  font: 400 14px/22px var(--font-mono);
   overflow-wrap: anywhere;
   user-select: all;
 }
@@ -217,19 +287,28 @@ details > summary {
   width: 100%;
   height: 118px;
 }
+/* Room for a name and two lines below it, so that nothing moves when the words change. */
 .cab .lab {
   display: grid;
   gap: 2px;
   align-content: start;
+  min-height: 76px;
   padding: var(--space-2);
-  border-radius: var(--radius-lg);
+  border-top: 2px solid transparent;
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
   overflow-wrap: anywhere;
 }
-a.cab:hover .front {
-  fill: var(--surface-tint);
-}
+/* The cabinet in the panel below: the line that marks the page in the menu. */
 a.cab[aria-current] .lab {
+  border-top-color: var(--link);
   background: var(--surface-tint);
+}
+a.cab[aria-current] .label {
+  color: var(--link);
+}
+.drawn {
+  display: grid;
+  gap: var(--space-3);
 }
 .base {
   display: block;
@@ -337,12 +416,8 @@ a.cab[aria-current] .lab {
   font: 500 20px/1 var(--font-sans);
   cursor: pointer;
 }
-.step button:hover {
-  background: var(--surface-tint);
-}
-.step button:disabled {
+.step button[aria-disabled="true"] {
   opacity: 0.45;
-  background: none;
   cursor: not-allowed;
 }
 .step output {
@@ -357,13 +432,16 @@ a.cab[aria-current] .lab {
   align-content: space-between;
   padding: var(--space-3);
 }
-@media (min-width: 720px) {
+/* The tall drawing needs a tall screen too: a phone held sideways is wide and low. */
+@media (min-width: 720px) and (min-height: 600px) {
   .cab svg {
     height: 200px;
   }
   .base {
     height: 72px;
   }
+}
+@media (min-width: 720px) {
   .many .cab {
     min-width: 72px;
   }
@@ -407,6 +485,14 @@ a.cab[aria-current] .lab {
 
 /* ---------- history ---------- */
 
+/* "New lines": in sight while a list further down is being read. */
+.fresh {
+  position: sticky;
+  top: var(--space-3);
+  z-index: 1;
+  justify-self: center;
+}
+
 .log {
   table-layout: fixed;
 }
@@ -424,6 +510,10 @@ a.cab[aria-current] .lab {
   font-variant-numeric: tabular-nums lining-nums;
 }
 @media (max-width: 520px) {
+  /* More room for the name. */
+  .cabinet {
+    grid-template-columns: minmax(0, 1fr) 104px;
+  }
   .facts {
     grid-template-columns: minmax(0, 1fr);
     gap: 0;

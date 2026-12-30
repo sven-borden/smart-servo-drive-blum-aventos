@@ -5,6 +5,7 @@ import { generateRequestDetails, generateVAPIDKeys } from "web-push";
 import { z } from "zod";
 import { address } from "./address.ts";
 import { db, forget } from "./store.ts";
+import { when } from "./words.ts";
 
 export interface Phone { id: number; endpoint: string; p256dh: string; auth: string; name: string; created_at: Date }
 interface Note { title: string; body: string; tag: string }
@@ -99,31 +100,41 @@ async function sendAll(note: Note): Promise<boolean> {
   return sent.includes(true);
 }
 
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
 // Each thing is marked as told before it is sent, so that a second server, as
 // during a new version's start, does not send it too. If no phone could be
 // reached the mark goes away, and the next minute tries again.
 async function news(up: Date): Promise<void> {
   if (!(await db().query("select 1 from phones limit 1")).rowCount) return;
-  const blocked = await db().query<{ board_id: number; id: string; name: string }>(
+  // Every message says when it happened: it may be read much later, and a second
+  // one about the same flap takes the place of the first.
+  const blocked = await db().query<{ board_id: number; id: string; name: string; at: Date }>(
     `update flaps f set told_at = now()
      from (select board_id, id from flaps where state = 'blocked' and told_at is null and removed_at is null for update skip locked) t
-     where f.board_id = t.board_id and f.id = t.id returning f.board_id, f.id, f.name`,
+     where f.board_id = t.board_id and f.id = t.id
+     returning f.board_id, f.id, f.name,
+       coalesce((select max(e.at) from events e where e.board_id = f.board_id and e.flap_id = f.id and e.kind = 'blocked'), now()) as at`,
   );
   for (const flap of blocked.rows) {
-    const sent = await sendAll({ title: `${flap.name} did not close`, body: "Something kept it from closing. Close it with its switch.", tag: `${flap.board_id}-${flap.id}` });
+    const sent = await sendAll({
+      title: `${flap.name} did not close`,
+      body: `${capital(when(flap.at))}, something kept it from closing. Close it with its switch.`,
+      tag: `${flap.board_id}-${flap.id}`,
+    });
     if (!sent) await db().query("update flaps set told_at = null where board_id = $1 and id = $2", [flap.board_id, flap.id]);
   }
   // A site that was down has heard nothing itself, so the time counts from its own start.
-  const quiet = await db().query<{ id: number }>(
+  const quiet = await db().query<{ id: number; last_seen: Date }>(
     `update boards b set told_at = now()
      from (select id from boards where told_at is null and greatest(last_seen, $1) < now() - make_interval(mins => $2) and last_seen is not null for update skip locked) t
-     where b.id = t.id returning b.id`,
+     where b.id = t.id returning b.id, b.last_seen`,
     [up, SILENT_MINUTES],
   );
   for (const board of quiet.rows) {
     const sent = await sendAll({
       title: "No news from the board",
-      body: `For ${SILENT_MINUTES} minutes. It goes on closing the flaps without the site. If it has power, check the home Wi-Fi.`,
+      body: `Its last call was ${when(board.last_seen)}. It goes on closing the flaps without the site. If it has power, check the home Wi-Fi.`,
       tag: `board-${board.id}`,
     });
     if (!sent) await db().query("update boards set told_at = null where id = $1", [board.id]);

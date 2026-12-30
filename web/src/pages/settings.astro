@@ -2,12 +2,21 @@
 import Kitchen from "../components/Kitchen.astro";
 import Wordmark from "../components/Wordmark.astro";
 import Page from "../layouts/Page.astro";
-import { boards, type Flap, flaps, moveFlap, setFlap, setWarning, setWidth } from "../lib/store.ts";
-import { boardName, WARN } from "../lib/sync.ts";
+import { arranged, boards, type Flap, flaps, keepOrder, moveFlap, setFlap, setWarning, setWidth } from "../lib/store.ts";
+import { boardName, NAME_BYTES, WARN } from "../lib/sync.ts";
 import { phones, pushKey, removePhone } from "../lib/tell.ts";
-import { ago, day, silent } from "../lib/words.ts";
+import { ago, day, time } from "../lib/words.ts";
 
 const WIDTHS = [30, 40, 45, 50, 55, 60, 70, 80, 90, 100, 110, 120];
+
+// What the page says next to the form that was sent: a word, and a line where the form did not do all that was asked.
+const SAID: Record<string, { word?: string; note?: string; wrong?: boolean }> = {
+  saved: { word: "Saved" },
+  moved: { word: "Moved" },
+  short: { word: "Saved", note: `Shortened: the board keeps ${NAME_BYTES} bytes of a name, and letters like ä, ö, ü and é take two.` },
+  empty: { note: "Not saved: a name is needed.", wrong: true },
+  range: { note: `Not saved: between ${WARN.min} and ${WARN.max} seconds.`, wrong: true },
+};
 
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
@@ -17,17 +26,42 @@ if (Astro.request.method === "POST") {
   // The page may have been open since yesterday: only what was changed on it counts.
   const was = new URLSearchParams(String(form.get("was") ?? ""));
   const changed = (field: string) => !form.has("was") || form.get(field) !== was.get(field);
-  if (act === "phone" && Number.isInteger(Number(form.get("phone")))) await removePhone(Number(form.get("phone")));
-  else if (!Number.isInteger(board)) return Astro.redirect("/settings", 303);
-  else if (act === "left") await moveFlap(board, id, -1);
-  else if (act === "right") await moveFlap(board, id, 1);
-  else if (act === "flap") {
-    if (changed("name")) await setFlap(board, id, { name: boardName(String(form.get("name") ?? "")) || "Flap" });
+  /** Back to the form that was sent, and not to the top of the page. */
+  const back = (at: string, said: string) => Astro.redirect(`/settings?${new URLSearchParams({ at, said })}#${encodeURIComponent(at)}`, 303);
+  if (act === "phone" && Number.isInteger(Number(form.get("phone")))) {
+    await removePhone(Number(form.get("phone")));
+    return Astro.redirect("/settings#phone", 303);
+  }
+  if (!Number.isInteger(board)) return Astro.redirect("/settings", 303);
+  if (act === "left" || act === "right") {
+    await moveFlap(board, id, act === "left" ? -1 : 1);
+    return back(`f-${board}-${id}`, "moved");
+  }
+  if (act === "order") {
+    await keepOrder(board);
+    return back(`cabinets-${board}`, "saved");
+  }
+  if (act === "flap") {
+    let said = "saved";
+    if (changed("name")) {
+      const typed = String(form.get("name") ?? "").trim();
+      const name = boardName(typed);
+      // An empty name is no name: the flap keeps the one it has.
+      if (!name) said = "empty";
+      else {
+        await setFlap(board, id, { name });
+        if (name !== typed) said = "short";
+      }
+    }
     const width = Number(form.get("width"));
     if (changed("width") && WIDTHS.includes(width)) await setWidth(board, id, width);
-  } else if (act === "warning") {
+    return back(`f-${board}-${id}`, said);
+  }
+  if (act === "warning") {
     const warn = Math.round(Number(form.get("warn")));
-    if (changed("warn") && warn >= WARN.min && warn <= WARN.max) await setWarning(board, warn);
+    const fits = warn >= WARN.min && warn <= WARN.max;
+    if (fits && changed("warn")) await setWarning(board, warn);
+    return back(`warn-${board}`, fits ? "saved" : "range");
   }
   return Astro.redirect("/settings", 303);
 }
@@ -38,6 +72,9 @@ const fields = (values: Record<string, string>) => new URLSearchParams(values).t
 const now = new Date();
 const [allBoards, allFlaps, allPhones, { publicKey }] = await Promise.all([boards(), flaps(), phones(), pushKey()]);
 const of = (board: number): Flap[] => allFlaps.filter((flap) => flap.board_id === board);
+const at = Astro.url.searchParams.get("at");
+/** What to say at the form with this id, if it is the one that was just sent. */
+const said = (id: string) => (at === id ? SAID[Astro.url.searchParams.get("said") ?? ""] : undefined);
 ---
 
 <Page title="Settings">
@@ -48,18 +85,39 @@ const of = (board: number): Flap[] => allFlaps.filter((flap) => flap.board_id ==
       return (
         <>
           {own.length > 0 && (
-            <section class="panel" aria-labelledby={`cabinets-${board.id}`} id="cabinets">
+            <section class="panel" aria-labelledby={`cabinets-${board.id}`}>
               <div>
-                <h2 class="h4" id={`cabinets-${board.id}`}>
-                  {allBoards.length > 1 ? `Cabinets, ${board.name}` : "Cabinets"}
-                </h2>
-                <p class="muted">In the order they hang, from left to right. The width is only for the drawing.</p>
+                <div class="head">
+                  <h2 class="h4 target" id={`cabinets-${board.id}`}>
+                    {allBoards.length > 1 ? `Cabinets, ${board.name}` : "Cabinets"}
+                  </h2>
+                  {said(`cabinets-${board.id}`)?.word && (
+                    <span class="bc-status bc-status--success" role="status">
+                      {said(`cabinets-${board.id}`)?.word}
+                    </span>
+                  )}
+                </div>
+                <p class="muted">
+                  {own.length > 1 && !arranged(own)
+                    ? "The site cannot know how they hang. Put them in order, from left to right, with Move left and Move right."
+                    : "In the order they hang, from left to right."}{" "}
+                  The width is only for the drawing. A name can be {NAME_BYTES} letters long; ä, ö, ü and é count twice.
+                </p>
               </div>
-              <Kitchen flaps={own} silent={silent(board, now)} />
+              <Kitchen flaps={own} board={board} now={now} />
+              {own.length > 1 && !arranged(own) && (
+                <form method="post">
+                  <input type="hidden" name="board" value={board.id} />
+                  <button class="bc-btn bc-btn--secondary" name="act" value="order">
+                    This order is right
+                  </button>
+                </form>
+              )}
               {own.map((flap, i) => {
                 const id = `${board.id}-${flap.id}`;
+                const tell = said(`f-${id}`);
                 return (
-                  <form class="settings cabinet" method="post" autocomplete="off">
+                  <form class="settings cabinet" id={`f-${id}`} method="post" autocomplete="off">
                     <input type="hidden" name="board" value={board.id} />
                     <input type="hidden" name="flap" value={flap.id} />
                     <input type="hidden" name="was" value={fields({ name: flap.name, width: String(flap.width) })} />
@@ -67,7 +125,7 @@ const of = (board: number): Flap[] => allFlaps.filter((flap) => flap.board_id ==
                       <label class="bc-field__label" for={`n-${id}`}>
                         Name
                       </label>
-                      <input class="bc-input" id={`n-${id}`} name="name" value={flap.name} maxlength="23" required />
+                      <input class="bc-input" id={`n-${id}`} name="name" value={flap.name} maxlength={NAME_BYTES} required />
                     </div>
                     <div class="bc-field">
                       <label class="bc-field__label" for={`w-${id}`}>
@@ -95,7 +153,17 @@ const of = (board: number): Flap[] => allFlaps.filter((flap) => flap.board_id ==
                           Move right
                         </button>
                       )}
+                      {tell?.word && (
+                        <span class="bc-status bc-status--success" role="status">
+                          {tell.word}
+                        </span>
+                      )}
                     </div>
+                    {tell?.note && (
+                      <p class={`wide ${tell.wrong ? "bc-field__error" : "bc-field__help"}`} role="status">
+                        {tell.note}
+                      </p>
+                    )}
                   </form>
                 );
               })}
@@ -109,7 +177,7 @@ const of = (board: number): Flap[] => allFlaps.filter((flap) => flap.board_id ==
                 </h2>
                 <p class="muted">The board’s light blinks. Its button keeps the flap open for the whole time again.</p>
               </div>
-              <form class="settings" method="post" autocomplete="off">
+              <form class="settings" id={`warn-${board.id}`} method="post" autocomplete="off">
                 <input type="hidden" name="board" value={board.id} />
                 <input type="hidden" name="was" value={fields({ warn: String(board.warn_s) })} />
                 <div class="bc-field wide short">
@@ -118,11 +186,21 @@ const of = (board: number): Flap[] => allFlaps.filter((flap) => flap.board_id ==
                   </label>
                   <input class="bc-input" id={`l-${board.id}`} name="warn" type="number" inputmode="numeric" min={WARN.min} max={WARN.max} value={board.warn_s} required />
                 </div>
-                <div class="wide">
+                <div class="row wide">
                   <button class="bc-btn bc-btn--secondary" name="act" value="warning">
                     Save
                   </button>
+                  {said(`warn-${board.id}`)?.word && (
+                    <span class="bc-status bc-status--success" role="status">
+                      {said(`warn-${board.id}`)?.word}
+                    </span>
+                  )}
                 </div>
+                {said(`warn-${board.id}`)?.note && (
+                  <p class="wide bc-field__error" role="status">
+                    {said(`warn-${board.id}`)?.note}
+                  </p>
+                )}
               </form>
             </section>
           )}
@@ -139,6 +217,7 @@ const of = (board: number): Flap[] => allFlaps.filter((flap) => flap.board_id ==
     <noscript><p>Messages need JavaScript.</p></noscript>
     <p data-when="ios" hidden>On an iPhone or iPad the site must be on the Home Screen first. See “Like an app” below, open it from there, and come back to this page.</p>
     <p data-when="none" hidden>This browser cannot receive messages.</p>
+    <p data-when="error" hidden>The site could not be reached. Load the page again.</p>
     <p data-when="denied" hidden>Messages from this site are blocked. Allow them in the settings of your phone or browser, then load this page again.</p>
     <div data-when="off" hidden><button class="bc-btn bc-btn--primary" type="button" data-do="on">Turn on messages</button></div>
     <div class="row" data-when="on" hidden>
@@ -147,30 +226,35 @@ const of = (board: number): Flap[] => allFlaps.filter((flap) => flap.board_id ==
       <button class="bc-btn bc-btn--text" type="button" data-do="off">Turn off</button>
     </div>
     <p class="muted" id="said" role="status"></p>
-    {
-      allPhones.length > 0 && (
-        <details>
-          <summary>
-            {allPhones.length} {allPhones.length === 1 ? "device receives" : "devices receive"} them
-          </summary>
-          <ul class="phones">
-            {allPhones.map((phone) => (
-              <li data-phone={phone.id}>
-                <form class="head" method="post">
-                  <input type="hidden" name="phone" value={phone.id} />
-                  <span>
-                    {phone.name} <span class="muted">since {day(phone.created_at)}</span>
-                  </span>
-                  <button class="bc-btn bc-btn--text" name="act" value="phone" aria-label={`Remove ${phone.name} since ${day(phone.created_at)}`}>
-                    Remove
-                  </button>
-                </form>
-              </li>
-            ))}
-          </ul>
-        </details>
-      )
-    }
+    <div id="phones">
+      {
+        allPhones.length > 0 && (
+          <details>
+            <summary>
+              {allPhones.length} {allPhones.length === 1 ? "device receives" : "devices receive"} them
+            </summary>
+            <ul class="phones">
+              {allPhones.map((phone) => {
+                const since = `since ${day(phone.created_at)}, ${time(phone.created_at)}`;
+                return (
+                  <li data-phone={phone.id}>
+                    <form class="head" method="post">
+                      <input type="hidden" name="phone" value={phone.id} />
+                      <span>
+                        {phone.name} <span class="muted">{since}</span>
+                      </span>
+                      <button class="bc-btn bc-btn--text" name="act" value="phone" aria-label={`Remove ${phone.name} ${since}`}>
+                        Remove
+                      </button>
+                    </form>
+                  </li>
+                );
+              })}
+            </ul>
+          </details>
+        )
+      }
+    </div>
   </section>
 
   <section class="panel in-browser" aria-labelledby="app" id="app-help">
@@ -201,8 +285,20 @@ const of = (board: number): Flap[] => allFlaps.filter((flap) => flap.board_id ==
     }
   </section>
 
+  <section class="panel" aria-labelledby="device">
+    <div>
+      <h2 class="h4" id="device">This device</h2>
+      <p class="muted">It has the passphrase and is not asked for it again. On a device that is not yours, let it forget. Messages that are on stay on: turn them off above first.</p>
+    </div>
+    <form method="post" action="/enter">
+      <button class="bc-btn bc-btn--secondary" name="leave" value="1">Forget the passphrase on this device</button>
+    </form>
+  </section>
+
   <p class="by caption muted">A product by <Wordmark /></p>
   <script>
     import "../scripts/phone.ts";
+    // "Saved" is said once: loading the page again must not say it again.
+    if (new URLSearchParams(location.search).has("said")) history.replaceState(null, "", location.pathname + location.hash);
   </script>
 </Page>

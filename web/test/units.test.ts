@@ -1,6 +1,7 @@
 // The parts that need neither a server nor a database.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { cookieOpens, cookieValue, crossSite, Limiter, nextPath, visitor } from "../src/lib/gate.ts";
@@ -9,7 +10,7 @@ import { steps } from "../src/lib/steps.ts";
 import type { Board, Flap } from "../src/lib/store.ts";
 import { boardName, reply } from "../src/lib/sync.ts";
 import { phoneName, subscription } from "../src/lib/tell.ts";
-import { clashes, detail, foremost, headline, status, time } from "../src/lib/words.ts";
+import { caption, clashes, detail, foremost, headline, inTime, isoDay, lastKnown, lastPlan, sentence, settled, status, time, wifi } from "../src/lib/words.ts";
 
 test("the passphrase", () => {
   const stored = hashPassphrase("quatre tasses et un bol");
@@ -112,6 +113,25 @@ test("the words", () => {
   assert.equal(detail({ ...flap, state: "closed", closes_at: null }, now), "For 1 min. Once open, it closes by itself after 5 min.");
   assert.equal(detail({ ...flap, hold_until: new Date(now.getTime() + 3_600_000) }, now), "For 1 min. It is not closed by itself before 14:00.");
   assert.equal(detail({ ...flap, hold_until: now }, now), "For 1 min. It closes by itself in 4 min.", "the hour is over");
+  assert.equal(
+    detail({ ...flap, state: "closed", closes_at: null, hold_until: new Date(now.getTime() + 3_600_000) }, now),
+    "For 1 min. If it is opened before 14:00, it stays open until then.",
+    "a closed flap is not one that is not closed",
+  );
+  assert.equal(detail({ ...flap, closes_at: null }, now), "For 1 min. The board counts the 5 min again when it has heard this.", "the board has not heard that it is to count");
+  assert.deepEqual(
+    sentence({ ...flap, closes_at: new Date(now.getTime() + 41_200) }, now),
+    { text: "For 1 min. It closes by itself in ", left: 42, rest: " s." },
+    "the last minute in seconds, for the page to count down",
+  );
+  assert.equal(detail({ ...flap, closes_at: new Date(now.getTime() - 20_000) }, now), "For 1 min. It closes by itself within a minute.");
+  assert.equal(detail(flap, now, false), "For 1 min. The board cannot close it now: close it with its switch.", "no promise without the radio module");
+  assert.equal(detail({ ...flap, state: "closed" }, now, false), "For 1 min.");
+  // The board warns for 5 s from the moment the time was up; after that its button comes too late.
+  const warned = (secondsAgo: number): Flap => ({ ...flap, state: "warning", closes_at: new Date(now.getTime() - secondsAgo * 1000) });
+  assert.deepEqual(sentence(warned(1.5), now, true, 5), { text: "Press the board’s button within ", left: 4, rest: " s to keep it open." });
+  assert.equal(detail(warned(6), now, true, 5), "", "nothing to press for any more");
+  assert.equal(detail({ ...flap, state: "warning", closes_at: null }, now, true, 5), "Press the board’s button to keep it open.", "when it began is not known");
   assert.equal(status(flap).word, "Open");
   assert.equal(status({ ...flap, trouble: 1 }).word, "The drive does not answer");
   assert.match(detail({ ...flap, trouble: 2 }, now), /does not close it/);
@@ -121,15 +141,20 @@ test("the words", () => {
 test("the headline says what matters most", () => {
   const now = new Date("2026-12-28T12:00:00Z");
   const board = { last_seen: now, module_ok: true } as Board;
-  const flap = (state: Flap["state"], minutesAgo = 5, trouble = 0) => ({ state, trouble, state_since: new Date(now.getTime() - minutesAgo * 60_000) }) as Flap;
+  const flap = (state: Flap["state"], minutesAgo = 5, trouble = 0) => ({ name: "Left", state, trouble, state_since: new Date(now.getTime() - minutesAgo * 60_000) }) as Flap;
   const says = (...flaps: Flap[]) => headline(board, flaps, now).title;
   assert.equal(says(flap("closed"), flap("closed")), "Everything is closed");
-  assert.equal(says(flap("closed"), flap("open")), "One flap is open");
+  assert.equal(says(flap("closed"), flap("open")), "Left is open", "a flap that is alone in what it does is named");
   assert.equal(says(flap("open"), flap("open"), flap("closed")), "Two flaps are open");
-  assert.equal(says(flap("open"), flap("warning")), "One flap is about to close");
-  assert.equal(says(flap("open"), flap("blocked"), flap("warning")), "One flap did not close");
-  assert.equal(says(flap("closed", 5, 1), flap("open")), "One drive does not answer");
-  assert.equal(says(flap("open", 5, 2)), "One flap is neither open nor closed");
+  assert.equal(says(flap("open"), flap("warning")), "Left is about to close");
+  assert.equal(says(flap("open"), flap("blocked"), flap("warning")), "Left did not close");
+  assert.equal(says(flap("blocked"), flap("blocked")), "Two flaps did not close");
+  assert.equal(says(flap("closed", 5, 1), flap("open")), "The drive of Left does not answer");
+  assert.equal(says(flap("closed", 5, 1), flap("open", 5, 1)), "Two drives do not answer");
+  assert.equal(says(flap("open", 5, 2)), "Left is neither open nor closed");
+  assert.equal(says(flap("closing"), flap("closed")), "Left is closing");
+  assert.equal(says(flap("closed"), flap("unknown")), "Asking the drive of Left");
+  assert.equal(says(flap("unknown"), flap("unknown")), "Asking the drives");
   assert.equal(says(), "No flap yet");
   const late = new Date(now.getTime() + 14 * 60_000);
   assert.equal(headline(board, [flap("closed")], late).title, "No news from the board");
@@ -137,6 +162,69 @@ test("the headline says what matters most", () => {
   assert.match(headline({ ...board, module_ok: false }, [flap("closed")], now).title, /radio module/);
   const last = flap("closed", 1);
   assert.equal(foremost([flap("closed", 9), last, flap("closed", 4)]), last, "of equals, the one that moved last");
+  const soon = { ...flap("open", 9), closes_at: new Date(now.getTime() + 25_000) } as Flap;
+  const later = { ...flap("open", 1), closes_at: new Date(now.getTime() + 240_000) } as Flap;
+  assert.equal(foremost([later, soon, flap("closed")]), soon, "of open ones, the next to close");
+  assert.equal(foremost([{ ...flap("open", 0), closes_at: null } as Flap, later]), later, "and one that closes before one that stays open");
+});
+
+test("a silent board, the words under a cabinet, and the last line", () => {
+  const now = new Date("2026-12-28T15:00:00Z");
+  const board = { last_seen: new Date("2026-12-28T14:52:00Z"), module_ok: true, rev: 3, board_rev: 3 } as Board;
+  const open = { state: "open", trouble: 0, auto_close: true, delay_s: 300, state_since: new Date("2026-12-28T14:50:00Z"), closes_at: new Date("2026-12-28T14:55:00Z") } as Flap;
+  // Silent for 8 minutes: what it said last, with the time, and what it was about to do.
+  assert.equal(lastKnown(open, board, now), "Open at 15:52");
+  assert.equal(lastPlan(open, now), "Opened at 15:50. The board was to close it at 15:55; it does that without this site.");
+  assert.equal(lastPlan({ ...open, auto_close: false }, now), "Opened at 15:50. It stays open.");
+  assert.equal(lastPlan({ ...open, state: "closed" }, now), "");
+  assert.equal(lastKnown({ ...open, state: "closed" }, board, new Date("2026-12-29T08:00:00Z")), "Closed on 28.12.2026 at 15:52", "with the day, once it is another day");
+  assert.equal(lastKnown({ ...open, trouble: 1 }, board, now), "No answer at 15:52");
+  assert.equal(caption(open, board, now), "Open at 15:52");
+
+  const live = { ...board, last_seen: now };
+  const left = (seconds: number) => ({ ...open, closes_at: new Date(now.getTime() + seconds * 1000) });
+  assert.equal(caption(left(170), live, now), "Open, 3 min left");
+  assert.equal(caption(left(40), live, now), "Open, under 1 min left");
+  assert.equal(caption({ ...open, closes_at: null, auto_close: false }, live, now), "Open, stays open");
+  assert.equal(caption({ ...open, closes_at: null, hold_until: new Date(now.getTime() + 1_800_000) }, live, now), "Open until 16:30");
+  assert.equal(caption({ ...open, state: "closed", closes_at: null }, live, now), "Closed");
+  assert.equal(caption(left(170), { ...live, module_ok: false }, now), "Open", "no time where the board cannot close");
+  assert.equal(caption({ ...left(170), trouble: 2 }, live, now), "Neither open nor closed");
+
+  // The board says "warning" 2 s after the time is up. The page does not wait for that, but not for long either.
+  const called = (secondsAgo: number) => ({ ...board, last_seen: new Date(now.getTime() - secondsAgo * 1000) });
+  assert.equal(inTime(left(-2), called(20), now).state, "warning");
+  assert.equal(inTime(left(5), called(20), now).state, "open");
+  assert.equal(inTime(left(-30), called(40), now).state, "open");
+  assert.equal(inTime(left(-2), { ...called(20), module_ok: false }, now).state, "open");
+  assert.equal(inTime(left(-2), board, now).state, "open", "a silent board is not taken at its word");
+  assert.equal(inTime({ ...left(-2), trouble: 1 }, called(20), now).state, "open");
+  assert.equal(inTime({ ...left(-2), hold_until: new Date(now.getTime() + 60_000) }, called(20), now).state, "open");
+  // A board that has called since and still says "open, no time left" waits for the drive's answer: nothing is foretold.
+  assert.equal(inTime(left(-2), called(2), now).state, "open");
+  assert.equal(inTime(left(-2), called(1), now).state, "open");
+
+  assert.equal(settled(live, [open], now), "The board has these settings. Last news 0 s ago.");
+  assert.equal(settled({ ...live, rev: 4 }, [open], now), "On its way to the board. It confirms within a minute.");
+  assert.equal(settled(live, [{ ...open, hold_until: new Date(now.getTime() + 60_000) }], now), "On its way to the board. It confirms within a minute.", "an hour that the board has not heard of");
+  assert.equal(settled({ ...board, rev: 4 }, [open], now), "The board gets this when it calls again.");
+  assert.equal(settled(board, [open], now), "", "silent, and nothing waits: the headline has said it");
+  assert.equal(settled({ ...board, last_seen: null }, [], now), "");
+
+  assert.deepEqual([-58, -67, -70, -75].map((dbm) => wifi(dbm).text), ["Good (−58 dBm)", "Good (−67 dBm)", "Fair (−70 dBm)", "Fair (−75 dBm)"]);
+  assert.deepEqual(wifi(-80), { text: "Weak (−80 dBm)", hint: " The board may drop out now and then." });
+  assert.equal(isoDay(new Date("2026-12-30T23:30:00Z")), "2026-12-31", "the Swiss day");
+});
+
+test("the dark colours are the brand's own", () => {
+  // borden.css is generated and has them for a page that sets data-theme. The
+  // site follows the device instead, with a copy that must not drift.
+  const read = (file: string) => readFileSync(new URL(`../src/styles/${file}`, import.meta.url), "utf8");
+  const tokens = (css: string) => [...css.matchAll(/^\s*(--[\w-]+):\s*([^;]+);/gm)].map(([, name, value]) => `${name}: ${value}`);
+  const brand = /\[data-theme="dark"\] \{\n([^}]*)\}/.exec(read("borden.css"))![1]!;
+  const site = /@media \(prefers-color-scheme: dark\) \{\n\s*:root \{\n([^}]*)\}/.exec(read("site.css"))![1]!;
+  assert.ok(tokens(brand).length > 20);
+  assert.deepEqual(tokens(site), tokens(brand));
 });
 
 test("the server ends when it is told to", async () => {
