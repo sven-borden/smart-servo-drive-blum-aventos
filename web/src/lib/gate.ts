@@ -1,10 +1,17 @@
 // Who may see the site: whoever knows the passphrase. It opens with a signed
-// cookie that lasts 180 days; a new passphrase closes every open browser.
+// cookie that lasts 180 days and gets its days again while the device is used;
+// a new passphrase closes every open browser.
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 export const COOKIE = "flaps_gate";
 const DAYS = 180;
-export const COOKIE_SECONDS = DAYS * 86400;
+// A cookie with fewer days left than this is given again: at most once in 30
+// days for a device, and never with every page.
+const RENEW_BELOW_DAYS = 150;
+const COOKIE_SECONDS = DAYS * 86400;
+
+/** How the cookie is set, by the page that takes the passphrase and by each later visit. */
+export const cookieOptions = (secure: boolean) => ({ httpOnly: true, maxAge: COOKIE_SECONDS, path: "/", sameSite: "lax", secure }) as const;
 
 const sign = (text: string, hash: string) => createHmac("sha256", `flaps gate ${hash}`).update(text).digest("base64url");
 
@@ -19,6 +26,11 @@ export function cookieOpens(value: string | undefined, hash: string, now = Date.
   const given = Buffer.from(signature);
   const wanted = Buffer.from(sign(until, hash));
   return given.length === wanted.length && timingSafeEqual(given, wanted) && Number(until) > now;
+}
+
+/** Whether a cookie that opens is old enough to be given again. */
+export function cookieAges(value: string | undefined, now = Date.now()): boolean {
+  return Number((value ?? "").split(".")[0]) - now < RENEW_BELOW_DAYS * 86_400_000;
 }
 
 // 10 wrong passphrases in 15 minutes per address. 600 from everywhere: high,

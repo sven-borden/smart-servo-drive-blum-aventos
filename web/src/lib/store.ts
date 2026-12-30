@@ -45,6 +45,7 @@ export interface Board {
   firmware: string | null;
   module_ok: boolean | null;
   module_faults: number | null;
+  module_told_at: Date | null;
   wifi_dbm: number | null;
   wifi_channel: number | null;
   told_at: Date | null;
@@ -81,7 +82,7 @@ export interface Happened {
 // The table also has buzzer, timed, quiet_from and quiet_to, unused since the
 // buzzer was given up on 2026-12-28.
 const BOARD =
-  "id, name, created_at, rev, board_rev, warn_s, last_seen, started_at, firmware, module_ok, module_faults, wifi_dbm, wifi_channel, told_at";
+  "id, name, created_at, rev, board_rev, warn_s, last_seen, started_at, firmware, module_ok, module_faults, module_told_at, wifi_dbm, wifi_channel, told_at";
 
 export async function boards(): Promise<Board[]> {
   return (await db().query<Board>(`select ${BOARD} from boards order by id`)).rows;
@@ -90,6 +91,12 @@ export async function boards(): Promise<Board[]> {
 export async function flaps(): Promise<Flap[]> {
   return (await db().query<Flap>("select * from flaps where removed_at is null order by board_id, place, name, id")).rows;
 }
+// The site cannot know how the cabinets hang. Until somebody says so, a flap's
+// place is this number or more: new ones line up on the right, in the order the
+// board lists them. Arranged cabinets count from 1.
+const UNPLACED = 1000;
+/** True once somebody has put a board's cabinets in order, or has said that the order is right. */
+export const arranged = (own: Flap[]) => own.some((flap) => flap.place < UNPLACED);
 
 // ---------- the board's key ----------
 
@@ -149,17 +156,28 @@ export async function setHold(boardId: number, id: string, hold: boolean): Promi
 export async function setWidth(boardId: number, id: string, width: number): Promise<void> {
   await db().query("update flaps set width = $3 where board_id = $1 and id = $2", [boardId, id, width]);
 }
-/** Changes places with the neighbour on the left (-1) or on the right (1). */
-export async function moveFlap(boardId: number, id: string, by: -1 | 1): Promise<void> {
+/** Numbers a board's cabinets from the left, after `change` has moved them; nothing happens if it says false. */
+async function arrange(boardId: number, change: (order: string[]) => boolean): Promise<void> {
   await transaction(async (c) => {
     await c.query("select 1 from boards where id = $1 for update", [boardId]);
     const { rows } = await c.query<{ id: string }>("select id from flaps where board_id = $1 and removed_at is null order by place, name, id", [boardId]);
     const order = rows.map((row) => row.id);
-    const at = order.indexOf(id);
-    if (at < 0 || !order[at + by]) return;
-    order.splice(at + by, 0, ...order.splice(at, 1));
+    if (!change(order)) return;
     await c.query("update flaps f set place = o.place from unnest($2::text[]) with ordinality o (id, place) where f.board_id = $1 and f.id = o.id", [boardId, order]);
   });
+}
+/** Changes places with the neighbour on the left (-1) or on the right (1). */
+export async function moveFlap(boardId: number, id: string, by: -1 | 1): Promise<void> {
+  await arrange(boardId, (order) => {
+    const at = order.indexOf(id);
+    if (at < 0 || !order[at + by]) return false;
+    order.splice(at + by, 0, ...order.splice(at, 1));
+    return true;
+  });
+}
+/** The cabinets hang as the page shows them. */
+export async function keepOrder(boardId: number): Promise<void> {
+  await arrange(boardId, (order) => order.length > 0);
 }
 
 // ---------- the exchange ----------
@@ -177,34 +195,41 @@ export async function sync(key: string, m: Message): Promise<string | undefined>
 
     // Settings changed on the board win, and those of a board met for the first
     // time. A change that was taken already comes again if the answer got lost:
-    // by then the site's may be newer.
+    // by then the site's may be newer. Where the board wins, the site then holds
+    // what the board has, under the number that the answer gives it: so
+    // "board_rev" is that number at once, and no page says that the board still
+    // has to take something.
     const boardWins = (m.dirty && !board.taken) || board.rev === 0;
     await c.query(
       `update boards set last_seen = now(), started_at = now() - make_interval(secs => $2), firmware = $3, module_ok = $4,
+         module_since = case when $4 then null else coalesce(module_since, now()) end,
+         module_told_at = case when $4 then null else module_told_at end,
          module_faults = $5, wifi_dbm = $6, wifi_channel = $7, board_rev = $8, told_at = null where id = $1`,
       [board.id, m.up, m.fw, m.module, m.faults, m.rssi ?? null, m.channel ?? null, m.rev],
     );
     if (boardWins)
       await c.query(
-        "update boards set warn_s = $2, rev = greatest(rev, $3) + 1, edit_boot = $4, edit_number = $5 where id = $1",
+        "update boards set warn_s = $2, rev = greatest(rev, $3) + 1, board_rev = greatest(rev, $3) + 1, edit_boot = $4, edit_number = $5 where id = $1",
         [board.id, m.warn, m.rev, m.boot, m.edit],
       );
 
     for (const flap of m.flaps) {
       await c.query(
-        `insert into flaps as f (board_id, id, name, auto_close, delay_s, state, state_since, closes_at, answered_at, listened, heard, missed, trouble, held_until)
+        `insert into flaps as f (board_id, id, name, auto_close, delay_s, state, state_since, closes_at, answered_at, listened, heard, missed, trouble, held_until, place)
          values ($1, $2, $3, $4, $5, $6, now() - make_interval(secs => $7),
            case when $8 >= 0 then now() + make_interval(secs => $8) end,
            case when $9 >= 0 then now() - make_interval(secs => $9) end, $10, $11, $12, $14,
-           case when $15 > 0 then now() + make_interval(secs => $15) end)
+           case when $15 > 0 then now() + make_interval(secs => $15) end,
+           (select coalesce(max(place), $16::int - 1) + 1 from flaps where board_id = $1 and removed_at is null))
          on conflict (board_id, id) do update set
            name = case when $13 then excluded.name else f.name end,
            auto_close = case when $13 then excluded.auto_close else f.auto_close end,
            delay_s = case when $13 then excluded.delay_s else f.delay_s end,
-           state = excluded.state, state_since = excluded.state_since, closes_at = excluded.closes_at,
+           state = excluded.state, state_since = excluded.state_since,
+           closes_at = case when excluded.state = 'warning' then coalesce(excluded.closes_at, f.closes_at) else excluded.closes_at end,
            answered_at = excluded.answered_at, listened = excluded.listened, heard = excluded.heard, missed = excluded.missed, trouble = excluded.trouble,
            held_until = excluded.held_until, told_at = case when excluded.state = 'blocked' then f.told_at end, removed_at = null`,
-        [board.id, flap.id, boardName(flap.name) || flap.id, flap.auto, flap.delay, flap.state, flap.for, flap.left, flap.asked, flap.ears, flap.heard, flap.missed, boardWins, flap.trouble, flap.hold],
+        [board.id, flap.id, boardName(flap.name) || flap.id, flap.auto, flap.delay, flap.state, flap.for, flap.left, flap.asked, flap.ears, flap.heard, flap.missed, boardWins, flap.trouble, flap.hold, UNPLACED],
       );
     }
     await c.query("update flaps set removed_at = now() where board_id = $1 and removed_at is null and not (id = any($2))", [
@@ -222,6 +247,15 @@ export async function sync(key: string, m: Message): Promise<string | undefined>
       );
       ack = Math.max(ack, e.seq);
     }
+    // While the board warns it counts no time, so "closes_at" stays what it was:
+    // the moment the time was up. The event says more exactly when the warning
+    // began, and the page counts the seconds of the warning from there.
+    await c.query(
+      `update flaps f set closes_at = w.at
+       from (select flap_id, max(at) as at from events where board_id = $1 and kind = 'warning' and at > now() - interval '2 minutes' group by flap_id) w
+       where f.board_id = $1 and f.id = w.flap_id and f.state = 'warning' and f.removed_at is null`,
+      [board.id],
+    );
 
     const settings = (await c.query<Omit<Settings, "flaps">>("select rev, warn_s from boards where id = $1", [board.id])).rows[0]!;
     const list = await c.query<Settings["flaps"][number]>(
@@ -240,14 +274,49 @@ const HAPPENED = `select e.at, e.seq, e.kind, e.value, b.name as board, coalesce
   left join flaps f on f.board_id = e.board_id and f.id = e.flap_id
   order by e.at desc, e.seq desc`;
 
-export const PAGE = 100;
-/** Newest first. `page` counts from 0. One more than PAGE is returned if there are older ones. */
-export async function history(page: number): Promise<Happened[]> {
-  return (await db().query<Happened>(`${HAPPENED} limit $1 offset $2`, [PAGE + 1, page * PAGE])).rows;
-}
 /** All of it, newest first. */
 export async function wholeHistory(): Promise<Happened[]> {
   return (await db().query<Happened>(HAPPENED)).rows;
+}
+
+/** A step with what tells the flaps and the boards apart, whatever their names. */
+export interface Step extends Happened { board_id: number; flap_id: string | null }
+/**
+ * What happened from one moment up to another, oldest first. Within one start
+ * of a board its own count decides the order, not the time: the site works the
+ * time out from each call, and two calls can be a few seconds apart in that.
+ */
+export async function between(from: Date, to: Date): Promise<Step[]> {
+  const { rows } = await db().query<Step>(
+    `select at, seq, kind, value, board_id, flap_id, board, flap from (
+       select e.at, e.boot, e.seq, e.kind, e.value, e.board_id, e.flap_id, b.name as board, coalesce(f.name, e.flap_id) as flap,
+              max(e.at) over (partition by e.board_id, e.boot order by e.seq) as said
+       from events e join boards b on b.id = e.board_id
+       left join flaps f on f.board_id = e.board_id and f.id = e.flap_id
+       where e.at >= $1 and e.at < $2
+     ) s order by said, board_id, boot, seq`,
+    [from, to],
+  );
+  return rows;
+}
+
+export interface Day { from: Date; to: Date; before: Date | null; after: Date | null }
+/**
+ * A Swiss day, given as 2026-12-30: its first moment and the first one after
+ * it, 23 or 25 hours apart when the clocks change, and the nearest moments
+ * before and after it at which something happened.
+ */
+export async function dayOf(day: string): Promise<Day> {
+  const { rows } = await db().query<Day>(
+    `with d as (select ($1::date)::timestamp at time zone 'Europe/Zurich' as "from", ($1::date + 1)::timestamp at time zone 'Europe/Zurich' as "to")
+     select d."from", d."to", (select max(at) from events where at < d."from") as before, (select min(at) from events where at >= d."to") as after from d`,
+    [day],
+  );
+  return rows[0]!;
+}
+/** When the oldest and the newest step were, if there is any. */
+export async function span(): Promise<{ first: Date | null; last: Date | null }> {
+  return (await db().query<{ first: Date | null; last: Date | null }>("select min(at) as first, max(at) as last from events")).rows[0]!;
 }
 
 export interface Numbers { opened: number; autoclosed: number; blocked: number }

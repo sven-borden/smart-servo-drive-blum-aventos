@@ -1,67 +1,134 @@
 ---
 import Page from "../layouts/Page.astro";
-import { history, numbers, PAGE } from "../lib/store.ts";
-import { day, happened, time } from "../lib/words.ts";
+import { lines } from "../lib/history.ts";
+import { between, dayOf, numbers, span } from "../lib/store.ts";
+import { clock, day as date, happened, isoDay, time, weekday } from "../lib/words.ts";
 
-const asked = Number(Astro.url.searchParams.get("page") ?? 0);
-const page = Number.isInteger(asked) && asked > 0 && asked < 100_000 ? asked : 0;
-const [rows, month] = await Promise.all([history(page), numbers(30)]);
-const older = rows.length > PAGE;
-const days = Map.groupBy(rows.slice(0, PAGE), (e) => day(e.at));
+// One day per page, and on it one line for each time a flap was open. Steps are
+// read two days around the day: an opening may have begun before it and may end
+// after it. A line belongs to the day on which it began.
+const AROUND_MS = 2 * 86_400_000;
+
+const now = new Date();
+const today = isoDay(now);
+const shifted = (day: string, days: number) => new Date(Date.parse(`${day}T12:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+/** A day of the calendar, written as 2026-12-30 and not after today. */
+function calendar(text: string | null): string | undefined {
+  if (!text || !/^2\d{3}-\d{2}-\d{2}$/.test(text) || text > today) return undefined;
+  const at = new Date(`${text}T00:00:00Z`);
+  return !Number.isNaN(at.getTime()) && at.toISOString().startsWith(text) ? text : undefined;
+}
+
+async function read(day: string) {
+  const bounds = await dayOf(day);
+  const end = bounds.to.getTime() + AROUND_MS;
+  const upToNow = end >= now.getTime();
+  const steps = await between(new Date(bounds.from.getTime() - AROUND_MS), new Date(end));
+  const all = lines(steps, upToNow ? now : new Date(end), upToNow);
+  const mine = <T extends { at: Date }>(list: T[]) => list.filter((e) => e.at >= bounds.from && e.at < bounds.to);
+  return {
+    bounds,
+    steps: mine(steps),
+    lines: mine(all),
+    // The nearest days with a line. Beyond what was read, a day on which anything happened.
+    before: all.findLast((line) => line.at < bounds.from)?.at ?? bounds.before,
+    after: all.find((line) => line.at >= bounds.to)?.at ?? bounds.after,
+  };
+}
+
+const params = Astro.url.searchParams;
+const every = params.has("steps");
+const asked = calendar(params.get("day"));
+const [{ first, last }, month] = await Promise.all([span(), numbers(30)]);
+
+// Without a day: the newest one that has something to show.
+let shown = asked ?? (last ? isoDay(last) : today);
+let view = await read(shown);
+if (!asked && !every && !view.lines.length && view.before) {
+  shown = isoDay(view.before);
+  view = await read(shown);
+}
+
+const rows = (every ? view.steps.map((e) => ({ at: e.at, who: e.flap ?? e.board, text: happened(e) })) : view.lines.map((e) => ({ at: e.at, who: e.flap ?? e.board, text: e.text }))).reverse();
+const count = (kind: string, value?: number) => view.steps.filter((e) => e.kind === kind && (value === undefined || e.value === value)).length;
+const [opened, closed, blocked] = [count("opened", 0), count("autoclosed"), count("blocked")];
+const sum = opened + closed + blocked > 0 && `${opened} ${opened === 1 ? "opening" : "openings"}, ${closed} closed by the board${blocked ? `, ${blocked} did not close` : ""}.`;
+
+const name = shown === today ? "Today" : shown === shifted(today, -1) ? "Yesterday" : weekday(view.bounds.from);
+const at = (day: string | null, steps = every) => {
+  const query = [day && day !== today && `day=${day}`, steps && "steps"].filter(Boolean).join("&");
+  return query ? `/history?${query}` : "/history";
+};
+const before = view.before && at(isoDay(view.before));
+const after = view.after && at(isoDay(view.after));
+// A day that is over does not change. Today does, and so does the page without a day: it follows the newest one.
+const live = !asked || shown === today;
 ---
 
 <Page title="History">
   <div class="head">
     <h1 class="h2 bc-point">History</h1>
-    {rows.length > 0 && <a class="bc-btn bc-btn--secondary" href="/history.csv" download>Download as a file</a>}
+    {first && <a class="bc-btn bc-btn--secondary" href="/history.csv" download>Download as a file</a>}
   </div>
-  <div class="stack" data-live="history">
-    <dl class="bc-stats three">
-      <div class="bc-stat"><dt class="bc-stat__label">Openings, 30 days</dt><dd class="bc-stat__value">{month.opened}</dd></div>
-      <div class="bc-stat"><dt class="bc-stat__label">Closed by the board</dt><dd class="bc-stat__value">{month.autoclosed}</dd></div>
-      <div class="bc-stat"><dt class="bc-stat__label">Did not close</dt><dd class="bc-stat__value">{month.blocked}</dd></div>
-    </dl>
-    {rows.length === 0 && <p class="muted">Nothing yet. What the board does shows here a few seconds later.</p>}
-    {
-      [...days].map(([name, events]) => (
-        <section aria-label={name}>
-          <h2 class="h4">{name}</h2>
-          <table class="bc-table log">
-            <thead>
-              <tr>
-                <th scope="col">Time</th>
-                <th scope="col">Flap</th>
-                <th scope="col">What happened</th>
-              </tr>
-            </thead>
-            <tbody>
-              {events.map((e) => (
-                <tr>
-                  <td class="when">{time(e.at)}</td>
-                  <td>{e.flap ?? e.board}</td>
-                  <td>{happened(e)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-      ))
-    }
-  </div>
+  <dl class="bc-stats three" data-live={live ? "month" : undefined}>
+    <div class="bc-stat"><dt class="bc-stat__label">Openings, 30 days</dt><dd class="bc-stat__value">{month.opened}</dd></div>
+    <div class="bc-stat"><dt class="bc-stat__label">Closed by the board</dt><dd class="bc-stat__value">{month.autoclosed}</dd></div>
+    <div class="bc-stat"><dt class="bc-stat__label">Did not close</dt><dd class="bc-stat__value">{month.blocked}</dd></div>
+  </dl>
+  {!first && <p class="muted">Nothing yet. What the board does shows here a few seconds later.</p>}
+  <a class="bc-btn bc-btn--primary fresh" id="fresh" href={at(asked ?? null)} hidden>New lines</a>
   {
-    (page > 0 || older) && (
-      <nav class="row" aria-label="Older and newer">
-        {page > 0 && (
-          <a class="bc-btn bc-btn--secondary" href={page === 1 ? "/history" : `/history?page=${page - 1}`}>
-            Newer
-          </a>
-        )}
-        {older && (
-          <a class="bc-btn bc-btn--secondary" href={`/history?page=${page + 1}`}>
-            Older
-          </a>
-        )}
-      </nav>
+    first && (
+      <div class="stack" data-live={live ? "history" : undefined} data-calm data-key={shown}>
+        <nav class="days" aria-label="Days">
+          <form method="get" action="/history">
+            <input class="bc-input" type="date" id="day" name="day" value={shown} min={isoDay(first)} max={today} aria-label="Day" data-go required />
+            {every && <input type="hidden" name="steps" value="" />}
+            <noscript><button class="bc-btn bc-btn--secondary">Show</button></noscript>
+          </form>
+          {before ? <a class="bc-btn bc-btn--secondary" href={before} rel="prev">Day before</a> : <span class="bc-btn bc-btn--secondary" aria-disabled="true">Day before</span>}
+          {after ? <a class="bc-btn bc-btn--secondary" href={after} rel="next">Day after</a> : <span class="bc-btn bc-btn--secondary" aria-disabled="true">Day after</span>}
+        </nav>
+        {!asked && shown !== today && <p class="muted">Nothing yet today. This is the last day with something to show.</p>}
+        <section class="stack" aria-labelledby="shown">
+          <div class="head">
+            <h2 class="h4" id="shown">{name}, {date(view.bounds.from)}</h2>
+            <a class="bc-link" href={at(asked ?? null, !every)}>{every ? "One line per opening" : "Every step"}</a>
+          </div>
+          {sum && <p class="muted">{sum}</p>}
+          {rows.length === 0 && <p class="muted">Nothing on this day.</p>}
+          {
+            rows.length > 0 && (
+              <table class:list={["bc-table", "log", { "log--steps": every }]}>
+                <thead>
+                  <tr>
+                    <th scope="col">Time</th>
+                    <th scope="col">Flap</th>
+                    <th scope="col">What happened</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((row) => (
+                    <tr>
+                      <td class="when">{every ? clock(row.at) : time(row.at)}</td>
+                      <td>{row.who}</td>
+                      <td>{row.text}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )
+          }
+        </section>
+        {
+          rows.length > 8 && (before || after) && (
+            <nav class="row" aria-label="Days, again">
+              {before && <a class="bc-btn bc-btn--secondary" href={before} rel="prev">Day before</a>}
+              {after && <a class="bc-btn bc-btn--secondary" href={after} rel="next">Day after</a>}
+            </nav>
+          )
+        }
+      </div>
     )
   }
   <p class="caption muted">Kept for one year. What is older is deleted every day.</p>

@@ -1,0 +1,13 @@
+---
+// An address that this site does not have. The framework's own page for this is
+// unstyled here: its inline styles are refused by the content security policy.
+import Page from "../layouts/Page.astro";
+---
+
+<Page title="No such page">
+  <h1 class="h2 bc-point">There is no page at this address</h1>
+  <p class="muted">It may be mistyped, or the page has another address now.</p>
+  <div>
+    <a class="bc-btn bc-btn--primary" href="/">To the flaps</a>
+  </div>
+</Page>
