@@ -493,8 +493,36 @@ a.cab[aria-current] .label {
   justify-self: center;
 }
 
+/* The day: its field, and the way to the days around it. On a phone the field takes the row. */
+.days {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+.days form {
+  display: flex;
+  gap: var(--space-3);
+  grid-column: 1 / -1;
+}
+.days .bc-input {
+  min-height: 44px;
+  font-size: 16px;
+}
+@media (min-width: 521px) {
+  .days {
+    grid-template-columns: 200px auto auto;
+    justify-content: start;
+  }
+  .days form {
+    grid-column: auto;
+  }
+}
+
 .log {
   table-layout: fixed;
+}
+.log--steps th:nth-child(1) {
+  width: 92px;
 }
 .log th:nth-child(1) {
   width: 72px;

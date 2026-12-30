@@ -203,15 +203,59 @@ test("the site", { skip: !url && "TEST_DATABASE_URL is not set" }, async (t) => 
     assert.doesNotMatch(page, /Keep open for 1 h|<progress/);
   });
 
-  await t.test("shows the history in pages", async () => {
-    await s.db.query(`insert into events select (select id from boards), 5, n, now() - n * interval '1 hour', '51A7F3', 'autoclosed', 0 from generate_series(1, 150) n`);
-    const first = await (await s.visit("/history")).text();
-    assert.match(first, /Closed by the board/);
-    assert.match(first, /page=1/);
-    assert.equal(first.match(/class="when"/g)?.length, 100);
-    const second = await (await s.visit("/history?page=1")).text();
-    assert.ok(second.match(/class="when"/g)!.length > 50);
-    assert.equal((await s.visit("/history?page=-3")).status, 200);
+  await t.test("shows the history by day, one line for each opening", async () => {
+    const days = (await s.db.query(`select to_char((now() at time zone 'Europe/Zurich')::date - n, 'YYYY-MM-DD') as day from generate_series(1, 2) n order by n`)).rows.map((r) => r.day as string);
+    const [yesterday, before] = days as [string, string];
+    // Two days ago: closed by the board, closed at the second try, closed by someone, and one that ends after midnight.
+    const steps: [number, string, string, number][] = [
+      [2, "10:00:00", "press", 0], [2, "10:00:08", "opened", 0], [2, "10:05:08", "warning", 5], [2, "10:05:13", "sent", 1], [2, "10:05:25", "autoclosed", 0],
+      [2, "11:00:00", "opened", 0], [2, "11:10:00", "warning", 5], [2, "11:10:05", "sent", 0], [2, "11:11:10", "warning", 5], [2, "11:11:15", "sent", 1], [2, "11:11:27", "autoclosed", 0],
+      [2, "12:00:00", "opened", 0], [2, "12:02:00", "closed", 0],
+      // Two calls of the board whose times crossed: the board's own count decides what came first.
+      [2, "13:00:03", "opened", 0], [2, "13:00:01", "closed", 0],
+      [2, "23:58:00", "opened", 0], [1, "00:02:50", "warning", 5], [1, "00:02:55", "sent", 1], [1, "00:03:00", "autoclosed", 0],
+      [1, "09:00:00", "opened", 0], [1, "09:20:00", "blocked", 3], [1, "09:30:00", "closed", 0],
+    ];
+    for (const [n, [ago, clock, kind, value]] of steps.entries()) {
+      await s.db.query(
+        `insert into events select id, 5, $1, (((now() at time zone 'Europe/Zurich')::date - $2::int)::timestamp + $3::time) at time zone 'Europe/Zurich', '51A7F3', $4, $5 from boards`,
+        [n + 1, ago, clock, kind, value],
+      );
+    }
+    const page = await (await s.visit(`/history?day=${before}`)).text();
+    assert.equal(page.match(/class="when"/g)?.length, 5, "five openings, five lines");
+    assert.match(page, />10:00<\/td><td>Flap 1<\/td><td>Open 5 min, closed by the board</);
+    assert.match(page, />Open 11 min, closed by the board at the second try</);
+    assert.match(page, />Open 2 min, closed by someone</);
+    assert.match(page, />13:00<\/td><td>Flap 1<\/td><td>Open 0 s, closed by someone</);
+    assert.match(page, />23:58<\/td><td>Flap 1<\/td><td>Open 5 min, closed by the board</, "it ended on the next day and stays with the day on which it began");
+    assert.doesNotMatch(page, /Switch pressed|Warning/);
+    assert.match(page, /5 openings, 2 closed by the board\./);
+    assert.match(page, new RegExp(`day, ${before.split("-").reverse().join("\\.")}<`), "the day is named");
+    assert.match(page, new RegExp(`href="/history\\?day=${yesterday}" rel="next"`));
+    assert.doesNotMatch(page, /data-live/, "a day that is over is not asked for again");
+
+    const every = await (await s.visit(`/history?day=${before}&steps`)).text();
+    assert.equal(every.match(/class="when"/g)?.length, 16, "every step of that day");
+    assert.match(every, />10:00:00<\/td><td>Flap 1<\/td><td>Switch pressed</);
+
+    const next = await (await s.visit(`/history?day=${yesterday}`)).text();
+    assert.equal(next.match(/class="when"/g)?.length, 1, "what ended an opening of the day before is no line here");
+    assert.match(next, /Yesterday, /);
+    assert.match(next, />Open 30 min, did not close by itself, closed by someone</);
+    assert.match(next, new RegExp(`href="/history\\?day=${before}" rel="prev"`));
+    assert.match(next, /href="\/history" rel="next"/, "today is the page without a day");
+
+    const today = await (await s.visit("/history")).text();
+    assert.match(today, /Today, /);
+    assert.match(today, /data-live="history"/);
+    assert.match(today, new RegExp(`href="/history\\?day=${yesterday}" rel="prev"`));
+    for (const odd of ["2026-02-31", "tomorrow", "9999-01-01", "0000-00-00"]) {
+      const answer = await s.visit(`/history?day=${odd}`);
+      assert.equal(answer.status, 200);
+      assert.match(await answer.text(), /Today, /, `${odd} is no day: the newest one shows`);
+    }
+    assert.match(await (await s.visit("/history?page=1")).text(), /Today, /, "an address from before the days");
   });
 
   await t.test("a new key ends the old one", async () => {

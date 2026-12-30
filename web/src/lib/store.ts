@@ -271,14 +271,49 @@ const HAPPENED = `select e.at, e.seq, e.kind, e.value, b.name as board, coalesce
   left join flaps f on f.board_id = e.board_id and f.id = e.flap_id
   order by e.at desc, e.seq desc`;
 
-export const PAGE = 100;
-/** Newest first. `page` counts from 0. One more than PAGE is returned if there are older ones. */
-export async function history(page: number): Promise<Happened[]> {
-  return (await db().query<Happened>(`${HAPPENED} limit $1 offset $2`, [PAGE + 1, page * PAGE])).rows;
-}
 /** All of it, newest first. */
 export async function wholeHistory(): Promise<Happened[]> {
   return (await db().query<Happened>(HAPPENED)).rows;
+}
+
+/** A step with what tells the flaps and the boards apart, whatever their names. */
+export interface Step extends Happened { board_id: number; flap_id: string | null }
+/**
+ * What happened from one moment up to another, oldest first. Within one start
+ * of a board its own count decides the order, not the time: the site works the
+ * time out from each call, and two calls can be a few seconds apart in that.
+ */
+export async function between(from: Date, to: Date): Promise<Step[]> {
+  const { rows } = await db().query<Step>(
+    `select at, seq, kind, value, board_id, flap_id, board, flap from (
+       select e.at, e.boot, e.seq, e.kind, e.value, e.board_id, e.flap_id, b.name as board, coalesce(f.name, e.flap_id) as flap,
+              max(e.at) over (partition by e.board_id, e.boot order by e.seq) as said
+       from events e join boards b on b.id = e.board_id
+       left join flaps f on f.board_id = e.board_id and f.id = e.flap_id
+       where e.at >= $1 and e.at < $2
+     ) s order by said, board_id, boot, seq`,
+    [from, to],
+  );
+  return rows;
+}
+
+export interface Day { from: Date; to: Date; before: Date | null; after: Date | null }
+/**
+ * A Swiss day, given as 2026-12-30: its first moment and the first one after
+ * it, 23 or 25 hours apart when the clocks change, and the nearest moments
+ * before and after it at which something happened.
+ */
+export async function dayOf(day: string): Promise<Day> {
+  const { rows } = await db().query<Day>(
+    `with d as (select ($1::date)::timestamp at time zone 'Europe/Zurich' as "from", ($1::date + 1)::timestamp at time zone 'Europe/Zurich' as "to")
+     select d."from", d."to", (select max(at) from events where at < d."from") as before, (select min(at) from events where at >= d."to") as after from d`,
+    [day],
+  );
+  return rows[0]!;
+}
+/** When the oldest and the newest step were, if there is any. */
+export async function span(): Promise<{ first: Date | null; last: Date | null }> {
+  return (await db().query<{ first: Date | null; last: Date | null }>("select min(at) as first, max(at) as last from events")).rows[0]!;
 }
 
 export interface Numbers { opened: number; autoclosed: number; blocked: number }
