@@ -1,7 +1,7 @@
 ---
 import Page from "../layouts/Page.astro";
 import { addressFor } from "../lib/address.ts";
-import { COOKIE, COOKIE_SECONDS, cookieValue, Limiter, nextPath, visitor } from "../lib/gate.ts";
+import { COOKIE, cookieOptions, cookieValue, Limiter, nextPath, visitor } from "../lib/gate.ts";
 import { isPassphrase } from "../lib/passphrase.mjs";
 
 const limiter = ((globalThis as { flapsLimiter?: Limiter }).flapsLimiter ??= new Limiter());
@@ -22,13 +22,7 @@ if (hash && Astro.request.method === "POST") {
     Astro.response.status = 429;
     error = "Too many tries. Wait 15 minutes.";
   } else if (isPassphrase(given, hash)) {
-    Astro.cookies.set(COOKIE, cookieValue(hash), {
-      httpOnly: true,
-      maxAge: COOKIE_SECONDS,
-      path: "/",
-      sameSite: "lax",
-      secure: addressFor(Astro.request, Astro.url).startsWith("https:"),
-    });
+    Astro.cookies.set(COOKIE, cookieValue(hash), cookieOptions(addressFor(Astro.request, Astro.url).startsWith("https:")));
     return Astro.redirect(next, 303);
   } else {
     limiter.wrong(from);

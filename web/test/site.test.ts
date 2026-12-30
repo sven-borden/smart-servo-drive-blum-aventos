@@ -1,6 +1,7 @@
 // The built site, over HTTP, with a real Postgres.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { cookieValue } from "../src/lib/gate.ts";
 import { PASSPHRASE, start, url } from "./server.ts";
 
 const message = (change: object = {}) => ({
@@ -48,6 +49,25 @@ test("the site", { skip: !url && "TEST_DATABASE_URL is not set" }, async (t) => 
     const behindProxy = await s.send("/enter", { passphrase: PASSPHRASE }, { "x-forwarded-proto": "https" });
     assert.match(behindProxy.headers.get("set-cookie")!, /Secure/);
     assert.match(await (await s.visit("/")).text(), /No board yet/);
+  });
+
+  await t.test("a device that is used keeps its access", async () => {
+    const day = 86_400_000;
+    const with_ = (cookie: string, path = "/") => s.visit(path, { headers: { cookie: `flaps_gate=${cookie}` } });
+    assert.equal((await s.visit("/")).headers.get("set-cookie"), null, "not with every page: today's cookie has its 180 days");
+    assert.equal((await with_(cookieValue(s.hash, Date.now() - 10 * day))).headers.get("set-cookie"), null, "170 days left");
+    const again = (await with_(cookieValue(s.hash, Date.now() - 40 * day))).headers.get("set-cookie")!;
+    assert.match(again, /^flaps_gate=\d+\.[\w-]+; /, "140 days left: the 180 days begin anew");
+    assert.match(again, /Max-Age=15552000/);
+    assert.match(again, /HttpOnly/);
+    assert.ok(Number(/^flaps_gate=(\d+)/.exec(again)![1]) > Date.now() + 179 * day);
+    assert.equal((await s.visit("/")).status, 200);
+    // One that has ended stays ended. The way back keeps what was asked for.
+    const over = await with_(cookieValue(s.hash, Date.now() - 181 * day), "/history?day=2026-12-28&steps");
+    assert.equal(over.status, 303);
+    assert.equal(over.headers.get("location"), "/enter?next=%2Fhistory%3Fday%3D2026-12-28%26steps");
+    assert.equal(over.headers.get("set-cookie"), null);
+    assert.equal((await s.send("/enter?next=%2Fhistory%3Fday%3D2026-12-28%26steps", { passphrase: PASSPHRASE })).headers.get("location"), "/history?day=2026-12-28&steps");
   });
 
   await t.test("refuses forms from other websites", async () => {

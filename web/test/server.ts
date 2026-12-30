@@ -29,8 +29,9 @@ export async function start(schema: string) {
   await migrate(own.href); // a second start changes nothing
   const port = await freePort();
   const site = `http://127.0.0.1:${port}`;
+  const hash = hashPassphrase(PASSPHRASE);
   const child = spawn(process.execPath, [fileURLToPath(new URL("../dist/server/entry.mjs", import.meta.url))], {
-    env: { ...process.env, HOST: "127.0.0.1", PORT: String(port), DATABASE_URL: own.href, FLAPS_GATE_PASSPHRASE_HASH: hashPassphrase(PASSPHRASE) },
+    env: { ...process.env, HOST: "127.0.0.1", PORT: String(port), DATABASE_URL: own.href, FLAPS_GATE_PASSPHRASE_HASH: hash },
     stdio: ["ignore", "ignore", "inherit"],
   });
   for (let i = 0; ; i++) {
@@ -50,6 +51,8 @@ export async function start(schema: string) {
     /** The database's address, for a test that calls the site's own functions. */
     href: own.href,
     site,
+    /** What the site has of the passphrase: its cookies are signed with it. */
+    hash,
     visit,
     send,
     async open() {

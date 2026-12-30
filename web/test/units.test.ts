@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { cookieOpens, cookieValue, crossSite, Limiter, nextPath, visitor } from "../src/lib/gate.ts";
+import { cookieAges, cookieOpens, cookieValue, crossSite, Limiter, nextPath, visitor } from "../src/lib/gate.ts";
 import { hashPassphrase, isPassphrase } from "../src/lib/passphrase.mjs";
 import { lines } from "../src/lib/history.ts";
 import { steps } from "../src/lib/steps.ts";
@@ -29,6 +29,9 @@ test("the cookie", () => {
   assert.ok(!cookieOpens(value, "hash", 1000 + 181 * 86_400_000), "it ends");
   assert.ok(!cookieOpens(`9${value}`, "hash", 2000), "its end cannot be moved");
   assert.ok(!cookieOpens(undefined, "hash") && !cookieOpens("x", "hash") && !cookieOpens("a.b", "hash"));
+  // A device that is used gets its 180 days again, but not with every page: once 30 of them have passed.
+  assert.ok(!cookieAges(value, 1000) && !cookieAges(value, 1000 + 29 * 86_400_000));
+  assert.ok(cookieAges(value, 1000 + 31 * 86_400_000));
 });
 
 test("wrong passphrases are counted per address and altogether", () => {
@@ -66,7 +69,7 @@ test("forms from other websites", () => {
 });
 
 test("after the passphrase, only a page of this site", () => {
-  assert.equal(nextPath("/history?page=2"), "/history?page=2");
+  assert.equal(nextPath("/history?day=2026-12-28&steps"), "/history?day=2026-12-28&steps");
   for (const bad of [null, "", "//bad.example", "/\\bad.example", "https://bad.example", "/a\nb"]) assert.equal(nextPath(bad), "/");
 });
 

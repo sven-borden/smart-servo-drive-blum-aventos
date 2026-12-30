@@ -288,7 +288,7 @@ const said = (id: string) => (at === id ? SAID[Astro.url.searchParams.get("said"
   <section class="panel" aria-labelledby="device">
     <div>
       <h2 class="h4" id="device">This device</h2>
-      <p class="muted">It has the passphrase and is not asked for it again. On a device that is not yours, let it forget. Messages that are on stay on: turn them off above first.</p>
+      <p class="muted">It has the passphrase, and is asked for it again only after 180 days without a visit. On a device that is not yours, let it forget. Messages that are on stay on: turn them off above first.</p>
     </div>
     <form method="post" action="/enter">
       <button class="bc-btn bc-btn--secondary" name="leave" value="1">Forget the passphrase on this device</button>
