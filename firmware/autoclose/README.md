@@ -109,9 +109,15 @@ as JSON.
 3. Press it once more. The board records that press, asks the drive for the
    position, and saves the flap.
 
+A flap with a switch on either side is added once, with either of them. All that is
+known says that both send to the drive's address, which is what the board listens
+to. To make sure, choose "Add a flap" again and press only the other one: the page
+must say that the board already knows it. Then choose "Stop".
+
 Each flap needs its own recording, because each drive has its own address. The
 switches of the first two flaps are listened to all the time, which is as many
-as the chip can tell apart by whole address. A third to sixth flap is found open
+as the chip can tell apart by whole address (up to 1.3.0 it heard only one of the
+two, see `EAR` in `blum.h`). A third to sixth flap is found open
 by the question every minute, so it may close up to a minute later than set; its
 switch is listened to while its warning runs and while it closes.
 
@@ -127,7 +133,7 @@ switch is listened to while its warning runs and while it closes.
 | `esb.h` | the frame decoder, a copy of `../nrf24_check/esb.h` |
 
 `test/run.sh` runs the rules and then the whole sketch against simulated flaps on
-a computer: 44 situations, among them a lost acknowledgement, an obstacle, a
+a computer: 46 situations, among them a lost acknowledgement, an obstacle, a
 drive out of reach, a tap at the last moment, a power cut and a website that is
 down.
 

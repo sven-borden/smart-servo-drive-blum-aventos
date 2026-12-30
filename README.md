@@ -15,13 +15,13 @@ What the repeat test showed at the cabinet on 2026-12-28 (`research/cabinet/2026
 - The recorded press moved the flap 5 times out of 5, at low power, acknowledged on channel 4 at the first try, although the switch's own counter was far ahead by then.
 - It is a toggle: the same message opened a closed flap. So the board must know the position before it sends.
 - The drive tells its position by radio: a one-byte question to `DD 51 A7 F3 02` brings back `F3 A7 51 B0 02 xx PP`, with `PP` = `03` open or `01` closed, 10 readings out of 10. **No reed sensor is needed.**
-- Channel 4 heard every press, 5 of 5 here and 9 of 9 with those of the day before. **One radio module is enough.** (At the cabinets it was less even: 2 of 6 openings of a flap the board listens to came without a press it heard. The question every minute found both.)
+- Channel 4 heard every press, 5 of 5 here and 9 of 9 with those of the day before. **One radio module is enough.** (At the cabinets it was less even: 2 of 6 openings of a flap the board listens to came without a press it heard. The question every minute found both. The cause was very likely the board's own set-up of the chip, put right in 1.3.1.)
 
 | Stage | Gate | State |
 |---|---|---|
 | 0 Identify and observe | G0 | Done as far as the build needs it. |
 | 1 Radio feasibility spike | G1 | **Passed** on 2026-12-28, by replaying the switch's own message. Pairing is not needed. |
-| 2 Device build and soak | G2 | **Built, being tried.** Firmware with timer, light warning, optional button, up to six flaps, up to four home networks: 44 of 44 simulated situations pass, compiled and running on the board. At the cabinets since 2026-12-28: three flaps, 8 of 8 closes. Open: what the drive answers while a flap moves, whether all flaps close from the board's final place, a week of logged use. |
+| 2 Device build and soak | G2 | **Built, being tried.** Firmware with timer, light warning, optional button, up to six flaps, up to four home networks: 46 of 46 simulated situations pass. At the cabinets since 2026-12-28 with version 1.3.0: three flaps, 39 of 39 left open were closed by 2026-12-30, all three from the board's final place, two of them at the second try. Version 1.3.1 also hears the first flap's switch when a second one is listened to, and keeps the two switches of a flap apart; it is not on the board yet. Open: what the drive answers while a flap is moved by hand, a week of logged use. |
 | 2b Website | | **Built**, for https://flaps.borden.ch (`web/`): the kitchen, settings, messages to the phones, history. 45 of 45 tests pass, including the real firmware talking to it. It has recorded the board's first evening at the cabinets. Not tried: a message on a real phone. |
 | 3 Own circuit board | | Circuit and board v1.0 are drawn, in [pull request 7](https://github.com/sven-borden/smart-servo-drive-blum-aventos/pull/7). To be made by JLCPCB, never built yet. |
 | 4 Enclosure | G3 | On hold (2026-12-28): it follows the shape of the circuit board. |
