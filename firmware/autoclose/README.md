@@ -109,8 +109,10 @@ as JSON.
 3. Press it once more. The board records that press, asks the drive for the
    position, and saves the flap.
 
-A flap with a switch on either side is added once, with either of them: both send
-to the drive's address, which is what the board listens to.
+A flap with a switch on either side is added once, with either of them. All that is
+known says that both send to the drive's address, which is what the board listens
+to. To make sure, choose "Add a flap" again and press the other one: the page must
+say that the board already knows it.
 
 Each flap needs its own recording, because each drive has its own address. The
 switches of the first two flaps are listened to all the time, which is as many
