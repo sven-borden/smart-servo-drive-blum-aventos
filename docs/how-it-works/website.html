@@ -874,7 +874,7 @@ pre:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 <li>settings from anywhere: auto-close on or off, minutes, name, seconds of warning,</li>
 <li>one hour in which a flap stays open,</li>
 <li>a history of one year, also as a CSV file,</li>
-<li>a message to the phones when a flap did not close or the board is silent.</li>
+<li>a message to the phones when a flap did not close, when the board is silent, or when it has lost its radio module.</li>
 </ul>
 <p><strong>What it can never do</strong> is open or close a flap at once. The board makes the connection, so nothing on the internet can call the board. It understands only the lines listed below, and none of them moves anything. <code class="nw">applySetting()</code> in <code class="nw">autoclose.ino</code> ignores every other word.</p>
 <p>The worst someone in the website could do is switch auto-close on for a flap and set 1 minute. Then the board would close that flap by its own rules, with a question, a warning and the button. A change of settings also starts the whole time anew, so it never closes a flap at once.</p>
@@ -991,16 +991,18 @@ end</pre>
 </section>
 
 <section id="messages">
-<h2>Two things are worth a message</h2>
+<h2>Three things are worth a message</h2>
 <table class="bc-table stack pair">
 <thead><tr><th scope="col">Message</th><th scope="col">Sent when</th></tr></thead>
 <tbody>
 <tr><td>“Glasses did not close”</td><td data-h="Sent when"><div>A flap is <code class="nw">blocked</code>. Once for each time.</div></td></tr>
 <tr><td>“No news from the board”</td><td data-h="Sent when"><div>The board has not called for 10 minutes. Once, until it calls again.</div></td></tr>
+<tr><td>“The board cannot close the flaps”</td><td data-h="Sent when"><div>The board calls, but its radio module has not answered for 10 minutes. Once, until it answers again.</div></td></tr>
 </tbody>
 </table>
 <div class="bc-prose">
 <p>These are web push messages. The website encrypts each one for one browser and hands it to the service of that browser’s maker: Apple, Google, Mozilla or Microsoft. The service sees that a message goes out, not what it says. No other address is accepted, and at most 20 phones.</p>
+<p>Each message says when it happened, since it may be read much later. A second one about the same flap takes the place of the first and sounds again.</p>
 <p>The website looks after each exchange and once a minute. If no phone could be reached, it tries again a minute later. An iPhone allows messages only for a site on its Home Screen, opened from there. The code is <code class="nw">web/src/lib/tell.ts</code>.</p>
 </div>
 </section>
@@ -1009,7 +1011,7 @@ end</pre>
 <h2>One passphrase for people, one key for each board</h2>
 <div class="bc-prose">
 <ul>
-<li><strong>People</strong> enter one passphrase, which stays valid for 180 days in that browser. A new passphrase logs everybody out.</li>
+<li><strong>People</strong> enter one passphrase. It stays valid in that browser for 180 days after the last visit, so a device that is used is not asked again. A new passphrase logs everybody out, and each device can forget it in the settings.</li>
 <li><strong>Guessing</strong> is slowed down: 10 wrong tries from one address in 15 minutes, 600 from all together. Behind a proxy that hides the visitor’s address, all visitors count as one, with 100.</li>
 <li><strong>A board</strong> sends its own key with each call. The website shows it once, when it is made, and keeps only a hash. “Make a new key” ends the old one.</li>
 <li><strong>Forms from other websites</strong> are refused.</li>
@@ -1025,17 +1027,18 @@ end</pre>
 <thead><tr><th scope="col">Page or file, in web/src</th><th scope="col">What it does</th></tr></thead>
 <tbody>
 <tr><td><code class="nw">pages/index.astro</code></td><td data-h="What it does"><div>Flaps: the kitchen drawn as it hangs, the state of each flap, its settings</div></td></tr>
-<tr><td><code class="nw">pages/history.astro</code></td><td data-h="What it does"><div>History, 100 events per page. <code class="nw">history.csv.ts</code> gives all of it as a file.</div></td></tr>
-<tr><td><code class="nw">pages/settings.astro</code></td><td data-h="What it does"><div>Names, width and order of the cabinets, seconds of warning, messages on this device</div></td></tr>
+<tr><td><code class="nw">pages/history.astro</code></td><td data-h="What it does"><div>History: one day per page, one line for each time a flap was open, every step on request. <code class="nw">lib/history.ts</code> makes the lines from the steps. <code class="nw">history.csv.ts</code> gives every step as a file.</div></td></tr>
+<tr><td><code class="nw">pages/settings.astro</code></td><td data-h="What it does"><div>Names, width and order of the cabinets, seconds of warning, messages on this device, and a button that makes this device forget the passphrase</div></td></tr>
 <tr><td><code class="nw">pages/board.astro</code></td><td data-h="What it does"><div>Add a board, make its key, its <span class="nw">Wi-Fi</span> and firmware</div></td></tr>
 <tr><td><code class="nw">pages/enter.astro</code></td><td data-h="What it does"><div>Asks for the passphrase</div></td></tr>
+<tr><td><code class="nw">pages/404.astro</code>, <code class="nw">pages/500.astro</code></td><td data-h="What it does"><div>What the site says at a wrong address, and when it cannot reach its database. The second one tries again by itself.</div></td></tr>
 <tr><td><code class="nw">pages/api/device/sync.ts</code></td><td data-h="What it does"><div>Where the board calls</div></td></tr>
 <tr><td><code class="nw">lib/sync.ts</code></td><td data-h="What it does"><div>The format of the message and the answer</div></td></tr>
 <tr><td><code class="nw">lib/store.ts</code></td><td data-h="What it does"><div>Everything that reads or writes the database</div></td></tr>
 <tr><td><code class="nw">lib/tell.ts</code></td><td data-h="What it does"><div>Messages to the phones, and the clock that looks once a minute</div></td></tr>
 <tr><td><code class="nw">lib/words.ts</code></td><td data-h="What it does"><div>The sentences and event names the pages show</div></td></tr>
 <tr><td><code class="nw">lib/gate.ts</code>, <code class="nw">middleware.ts</code></td><td data-h="What it does"><div>Passphrase, cookie, refused forms</div></td></tr>
-<tr><td><code class="nw">scripts/live.ts</code></td><td data-h="What it does"><div>Refreshes the open page every 10 seconds</div></td></tr>
+<tr><td><code class="nw">scripts/live.ts</code></td><td data-h="What it does"><div>Keeps the open page up to date: every 2 seconds while something moves or somebody has just looked, every 10 seconds otherwise. Counts the last minute down, and says when the site cannot be reached.</div></td></tr>
 </tbody>
 </table>
 <div class="bc-prose"><p>The pages are made on the server and work without a script. The script adds the refresh and the messages.</p></div>
@@ -1075,7 +1078,7 @@ pnpm test</pre>
 </div>
 <footer class="src">
 <span class="bc-endmark" role="img" aria-label="End"></span>
-<p>Describes the website and firmware 1.3.0, as of 28.12.2026. Written from <code class="nw">web/src</code>, <code class="nw">web/db/migrations</code>, <code class="nw">web/README.md</code>, <code class="nw">web/Dockerfile</code> and <code>firmware/autoclose/autoclose.ino</code>. The message and the answer were recorded with the built website and the firmware compiled for the computer.</p>
+<p>Describes the website and firmware 1.3.0, as of 30.12.2026. Written from <code class="nw">web/src</code>, <code class="nw">web/db/migrations</code>, <code class="nw">web/README.md</code>, <code class="nw">web/Dockerfile</code> and <code>firmware/autoclose/autoclose.ino</code>. The message and the answer were recorded with the built website and the firmware compiled for the computer.</p>
 </footer>
 </main>
 </body>
