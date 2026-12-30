@@ -1,6 +1,7 @@
-// Messages to the phones: a flap that did not close, and a board that has been
-// silent for 10 minutes. Web push: the message goes, encrypted for one browser,
-// to the service of that browser's maker, which wakes the phone.
+// Messages to the phones: a flap that did not close, a board that has been
+// silent for 10 minutes, and one that has been without its radio module for as
+// long. Web push: the message goes, encrypted for one browser, to the service of
+// that browser's maker, which wakes the phone.
 import { generateRequestDetails, generateVAPIDKeys } from "web-push";
 import { z } from "zod";
 import { address } from "./address.ts";
@@ -11,6 +12,7 @@ export interface Phone { id: number; endpoint: string; p256dh: string; auth: str
 interface Note { title: string; body: string; tag: string }
 
 const SILENT_MINUTES = 10;
+const MODULE_MINUTES = 10;   // a module that answers again after a moment is not worth a message
 const MOST_PHONES = 20;
 
 // ---------- the phones ----------
@@ -138,6 +140,24 @@ async function news(up: Date): Promise<void> {
       tag: `board-${board.id}`,
     });
     if (!sent) await db().query("update boards set told_at = null where id = $1", [board.id]);
+  }
+  // The board calls, and says that its radio module does not answer: it closes
+  // nothing, and nothing else would tell. Not for a board that is silent as well:
+  // that has its own message, and the site no longer knows about its module.
+  const deaf = await db().query<{ id: number; module_since: Date }>(
+    `update boards b set module_told_at = now()
+     from (select id from boards where module_told_at is null and module_ok = false and module_since < now() - make_interval(mins => $1)
+             and last_seen > now() - interval '2 minutes' for update skip locked) t
+     where b.id = t.id returning b.id, b.module_since`,
+    [MODULE_MINUTES],
+  );
+  for (const board of deaf.rows) {
+    const sent = await sendAll({
+      title: "The board cannot close the flaps",
+      body: `Its radio module stopped answering ${when(board.module_since)}. Unplug the board, plug it in again, and check the module’s wires.`,
+      tag: `module-${board.id}`,
+    });
+    if (!sent) await db().query("update boards set module_told_at = null where id = $1", [board.id]);
   }
 }
 

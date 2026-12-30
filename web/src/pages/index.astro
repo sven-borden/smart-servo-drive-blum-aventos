@@ -57,12 +57,14 @@ const asked = Astro.url.searchParams.get("flap");
       const { title, text } = headline(board, own, now);
       const Title = i ? "h2" : "h1";
       const flap = own.find((f) => key(f) === asked) ?? foremost(own);
-      const told = lost ? board.told_at : own.find((f) => f.state === "blocked" && f.told_at)?.told_at;
+      // Whether the board can close anything now: not without its radio module.
+      const works = board.module_ok !== false;
+      // What the phones were told about, if it is what the headline says.
+      const told = lost ? board.told_at : !works ? board.module_told_at : own.find((f) => f.state === "blocked" && f.told_at)?.told_at;
       const hold = flap && heldUntil(flap, now);
       const state = flap && status(flap);
       const step = flap && steps(Number(minutes(flap.delay_s)));
-      // Whether the board can close this flap now: not without its radio module, and not while the drive makes no sense.
-      const works = board.module_ok !== false;
+      // Whether the board can close this flap now: not while its drive makes no sense either.
       const closes = flap && !lost && works && !flap.trouble;
       const says: ReturnType<typeof sentence> | undefined = flap && (lost ? { text: lastPlan(flap, now) } : sentence(flap, now, works, board.warn_s));
       const counts = flap && closes && !hold && flap.state === "open" && flap.auto_close && flap.closes_at;

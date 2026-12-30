@@ -220,6 +220,34 @@ test("the extras", { skip: !url && "TEST_DATABASE_URL is not set" }, async (t) =
     mobile.got.length = 0;
   });
 
+  await t.test("tells the phone when the board has been without its radio module for 10 minutes", async () => {
+    const since = async () => (await s.db.query("select module_since, module_told_at from boards")).rows[0] as { module_since: Date | null; module_told_at: Date | null };
+    await sync(message({ module: 0 }));
+    await site.tell();
+    assert.ok((await since()).module_since, "the site notes since when");
+    assert.equal(mobile.got.length, 0, "not at once: a module can answer again after a moment");
+    assert.doesNotMatch(await home(), /Message sent at/);
+    await s.db.query("update boards set module_since = now() - interval '11 minutes'");
+    await sync(message({ module: 0 }));
+    await until(() => mobile.got.length > 0, "no message came");
+    await site.tell();
+    assert.deepEqual(mobile.got.map((m) => m.note.title), ["The board cannot close the flaps"], "once");
+    assert.match(mobile.got[0]!.note.body, /^Its radio module stopped answering (at|on \d\d\.\d\d\.\d{4} at) \d\d:\d\d\. Unplug the board/);
+    assert.match(await home(), /The radio module does not answer[^]*Message sent at \d\d:\d\d\./);
+    // It answers again: the next time counts from its own beginning.
+    await sync(message());
+    assert.deepEqual(await since(), { module_since: null, module_told_at: null });
+    await sync(message({ module: 0 }));
+    await site.tell();
+    assert.equal(mobile.got.length, 1);
+    // A board that is silent as well has its own message, and the site no longer knows about its module.
+    await s.db.query("update boards set module_since = now() - interval '11 minutes', last_seen = now() - interval '3 minutes'");
+    await site.tell();
+    assert.equal(mobile.got.length, 1);
+    await sync(message());
+    mobile.got.length = 0;
+  });
+
   await t.test("forgets a phone that is gone", async () => {
     mobile.answers(410);
     assert.deepEqual(await (await push({ act: "test", endpoint: mobile.endpoint })).json(), { sent: false });

@@ -45,6 +45,7 @@ export interface Board {
   firmware: string | null;
   module_ok: boolean | null;
   module_faults: number | null;
+  module_told_at: Date | null;
   wifi_dbm: number | null;
   wifi_channel: number | null;
   told_at: Date | null;
@@ -81,7 +82,7 @@ export interface Happened {
 // The table also has buzzer, timed, quiet_from and quiet_to, unused since the
 // buzzer was given up on 2026-12-28.
 const BOARD =
-  "id, name, created_at, rev, board_rev, warn_s, last_seen, started_at, firmware, module_ok, module_faults, wifi_dbm, wifi_channel, told_at";
+  "id, name, created_at, rev, board_rev, warn_s, last_seen, started_at, firmware, module_ok, module_faults, module_told_at, wifi_dbm, wifi_channel, told_at";
 
 export async function boards(): Promise<Board[]> {
   return (await db().query<Board>(`select ${BOARD} from boards order by id`)).rows;
@@ -201,6 +202,8 @@ export async function sync(key: string, m: Message): Promise<string | undefined>
     const boardWins = (m.dirty && !board.taken) || board.rev === 0;
     await c.query(
       `update boards set last_seen = now(), started_at = now() - make_interval(secs => $2), firmware = $3, module_ok = $4,
+         module_since = case when $4 then null else coalesce(module_since, now()) end,
+         module_told_at = case when $4 then null else module_told_at end,
          module_faults = $5, wifi_dbm = $6, wifi_channel = $7, board_rev = $8, told_at = null where id = $1`,
       [board.id, m.up, m.fw, m.module, m.faults, m.rssi ?? null, m.channel ?? null, m.rev],
     );

@@ -212,7 +212,7 @@ const said = (id: string) => (at === id ? SAID[Astro.url.searchParams.get("said"
   <section class="panel" aria-labelledby="messages" id="phone" data-key={publicKey}>
     <div>
       <h2 class="h4" id="messages">Messages on this device</h2>
-      <p class="muted">When a flap did not close, or when the board has been silent for 10 minutes. Nothing else.</p>
+      <p class="muted">When a flap did not close, and when the board has been silent or without its radio module for 10 minutes. Nothing else.</p>
     </div>
     <noscript><p>Messages need JavaScript.</p></noscript>
     <p data-when="ios" hidden>On an iPhone or iPad the site must be on the Home Screen first. See “Like an app” below, open it from there, and come back to this page.</p>
