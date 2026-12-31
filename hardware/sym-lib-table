@@ -1,0 +1,4 @@
+(sym_lib_table
+  (version 7)
+  (lib (name "flaps")(type "KiCad")(uri "${KIPRJMOD}/flaps.kicad_sym")(options "")(descr "Parts KiCad's own library does not have"))
+)

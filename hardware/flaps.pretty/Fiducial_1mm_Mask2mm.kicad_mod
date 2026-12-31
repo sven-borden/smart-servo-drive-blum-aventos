@@ -1,0 +1,10 @@
+(footprint "Fiducial_1mm_Mask2mm"
+	(version 20241229)
+	(generator "flaps")
+	(layer "F.Cu")
+	(descr "Round copper dot of 1 mm for the camera of the assembly machine, mask opening 2 mm")
+	(property "Reference" "REF**" (at 0 -2 0) (layer "F.Fab") (hide yes) (uuid "31856e09-65cd-5d44-be15-59c9df36f6dc") (effects (font (size 0.6 0.6) (thickness 0.1))))
+	(property "Value" "Fiducial_1mm_Mask2mm" (at 0 2 0) (layer "F.Fab") (hide yes) (uuid "f621f266-5823-5185-85dc-9725cd938cc8") (effects (font (size 0.6 0.6) (thickness 0.1))))
+	(attr board_only exclude_from_pos_files exclude_from_bom)
+	(pad "" smd circle (at 0 0) (size 1 1) (layers "F.Cu" "F.Mask") (solder_mask_margin 0.5) (clearance 0.6) (uuid "4dec02af-f169-5e86-aac1-d4c42c3d4db8"))
+)
