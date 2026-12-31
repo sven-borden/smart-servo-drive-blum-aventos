@@ -1,6 +1,7 @@
 // The built site, over HTTP, with a real Postgres.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { cookieValue } from "../src/lib/gate.ts";
 import { PASSPHRASE, start, url } from "./server.ts";
 
 const message = (change: object = {}) => ({
@@ -50,6 +51,25 @@ test("the site", { skip: !url && "TEST_DATABASE_URL is not set" }, async (t) => 
     assert.match(await (await s.visit("/")).text(), /No board yet/);
   });
 
+  await t.test("a device that is used keeps its access", async () => {
+    const day = 86_400_000;
+    const with_ = (cookie: string, path = "/") => s.visit(path, { headers: { cookie: `flaps_gate=${cookie}` } });
+    assert.equal((await s.visit("/")).headers.get("set-cookie"), null, "not with every page: today's cookie has its 180 days");
+    assert.equal((await with_(cookieValue(s.hash, Date.now() - 10 * day))).headers.get("set-cookie"), null, "170 days left");
+    const again = (await with_(cookieValue(s.hash, Date.now() - 40 * day))).headers.get("set-cookie")!;
+    assert.match(again, /^flaps_gate=\d+\.[\w-]+; /, "140 days left: the 180 days begin anew");
+    assert.match(again, /Max-Age=15552000/);
+    assert.match(again, /HttpOnly/);
+    assert.ok(Number(/^flaps_gate=(\d+)/.exec(again)![1]) > Date.now() + 179 * day);
+    assert.equal((await s.visit("/")).status, 200);
+    // One that has ended stays ended. The way back keeps what was asked for.
+    const over = await with_(cookieValue(s.hash, Date.now() - 181 * day), "/history?day=2026-12-28&steps");
+    assert.equal(over.status, 303);
+    assert.equal(over.headers.get("location"), "/enter?next=%2Fhistory%3Fday%3D2026-12-28%26steps");
+    assert.equal(over.headers.get("set-cookie"), null);
+    assert.equal((await s.send("/enter?next=%2Fhistory%3Fday%3D2026-12-28%26steps", { passphrase: PASSPHRASE })).headers.get("location"), "/history?day=2026-12-28&steps");
+  });
+
   await t.test("refuses forms from other websites", async () => {
     assert.equal((await s.send("/board", { act: "add", name: "x" }, { "sec-fetch-site": "cross-site" })).status, 403);
   });
@@ -71,8 +91,9 @@ test("the site", { skip: !url && "TEST_DATABASE_URL is not set" }, async (t) => 
     assert.ok(text.endsWith("\nend\n"));
     const page = await (await s.visit("/")).text();
     assert.match(page, /Flap 1/);
-    assert.match(page, /One flap is open/);
+    assert.match(page, /Flap 1 is open/, "the headline names the flap");
     assert.match(page, /It closes by itself in 4 min/);
+    assert.match(page, /The board has these settings/, "they are the board's own: nothing is on its way");
   });
 
   await t.test("stores an event once, however often it is sent", async () => {
@@ -86,12 +107,15 @@ test("the site", { skip: !url && "TEST_DATABASE_URL is not set" }, async (t) => 
   await t.test("gives the board the settings changed on the site", async () => {
     const { rows } = await s.db.query("select id from boards");
     const board = String(rows[0].id);
-    assert.equal((await s.send("/settings", { act: "flap", board, flap: "51A7F3", name: "Gläser <oben>", width: "90" })).status, 303);
+    const saved = await s.send("/settings", { act: "flap", board, flap: "51A7F3", name: "Gläser <oben>", width: "90" });
+    assert.equal(saved.status, 303);
+    assert.equal(saved.headers.get("location"), `/settings?at=f-${board}-51A7F3&said=saved#f-${board}-51A7F3`, "back to the cabinet, not to the top");
+    assert.match(await (await s.visit(saved.headers.get("location")!)).text(), /<span class="bc-status bc-status--success" role="status">\s*Saved\s*<\/span>/);
     assert.equal((await s.send("/", { board, flap: "51A7F3", minutes: "7.5" })).headers.get("location"), `/?flap=${board}-51A7F3`);
     assert.equal((await s.send("/", { board, flap: "51A7F3", auto: "off" })).status, 303);
     assert.equal((await s.send("/settings", { act: "warning", board, warn: "10" })).status, 303);
     const page = await (await s.visit("/")).text();
-    assert.match(page, /takes this within 30 s/);
+    assert.match(page, /On its way to the board\. It confirms within a minute\./);
     assert.ok(page.includes("Gläser &lt;oben&gt;"));
     assert.match(page, /class="cab w90"/);
     const text = await (await sync(message({ rev: 1 }))).text();
@@ -113,6 +137,7 @@ test("the site", { skip: !url && "TEST_DATABASE_URL is not set" }, async (t) => 
     assert.match(text, /rev 6\n/);
     assert.match(text, /set warn 20\n/);
     assert.match(text, /delay 600\n/);
+    assert.match(await (await s.visit("/")).text(), /The board has these settings/, "what the board changed is not on its way to the board");
   });
 
   await t.test("takes it once, even if the answer got lost", async () => {
@@ -192,25 +217,79 @@ test("the site", { skip: !url && "TEST_DATABASE_URL is not set" }, async (t) => 
     const page = await (await s.visit("/")).text();
     assert.match(page, /No news from the board/);
     assert.match(page, /For 10 min\. It goes on closing/);
-    assert.match(page, /Last seen open/);
+    // What it said last, with the time, and not as if the flap had stayed open since.
+    assert.match(page, /Open (at|on \d\d\.\d\d\.\d{4} at) \d\d:\d\d</);
+    assert.match(page, /The board was to close it (at|on \d\d\.\d\d\.\d{4} at) \d\d:\d\d; it does that without this site\./);
+    assert.doesNotMatch(page, /Keep open for 1 h|<progress/);
   });
 
-  await t.test("shows the history in pages", async () => {
-    await s.db.query(`insert into events select (select id from boards), 5, n, now() - n * interval '1 hour', '51A7F3', 'autoclosed', 0 from generate_series(1, 150) n`);
-    const first = await (await s.visit("/history")).text();
-    assert.match(first, /Closed by the board/);
-    assert.match(first, /page=1/);
-    assert.equal(first.match(/class="when"/g)?.length, 100);
-    const second = await (await s.visit("/history?page=1")).text();
-    assert.ok(second.match(/class="when"/g)!.length > 50);
-    assert.equal((await s.visit("/history?page=-3")).status, 200);
+  await t.test("shows the history by day, one line for each opening", async () => {
+    const days = (await s.db.query(`select to_char((now() at time zone 'Europe/Zurich')::date - n, 'YYYY-MM-DD') as day from generate_series(1, 2) n order by n`)).rows.map((r) => r.day as string);
+    const [yesterday, before] = days as [string, string];
+    // Two days ago: closed by the board, closed at the second try, closed by someone, and one that ends after midnight.
+    const steps: [number, string, string, number][] = [
+      [2, "10:00:00", "press", 0], [2, "10:00:08", "opened", 0], [2, "10:05:08", "warning", 5], [2, "10:05:13", "sent", 1], [2, "10:05:25", "autoclosed", 0],
+      [2, "11:00:00", "opened", 0], [2, "11:10:00", "warning", 5], [2, "11:10:05", "sent", 0], [2, "11:11:10", "warning", 5], [2, "11:11:15", "sent", 1], [2, "11:11:27", "autoclosed", 0],
+      [2, "12:00:00", "opened", 0], [2, "12:02:00", "closed", 0],
+      // Two calls of the board whose times crossed: the board's own count decides what came first.
+      [2, "13:00:03", "opened", 0], [2, "13:00:01", "closed", 0],
+      [2, "23:58:00", "opened", 0], [1, "00:02:50", "warning", 5], [1, "00:02:55", "sent", 1], [1, "00:03:00", "autoclosed", 0],
+      [1, "09:00:00", "opened", 0], [1, "09:20:00", "blocked", 3], [1, "09:30:00", "closed", 0],
+    ];
+    for (const [n, [ago, clock, kind, value]] of steps.entries()) {
+      await s.db.query(
+        `insert into events select id, 5, $1, (((now() at time zone 'Europe/Zurich')::date - $2::int)::timestamp + $3::time) at time zone 'Europe/Zurich', '51A7F3', $4, $5 from boards`,
+        [n + 1, ago, clock, kind, value],
+      );
+    }
+    const page = await (await s.visit(`/history?day=${before}`)).text();
+    assert.equal(page.match(/class="when"/g)?.length, 5, "five openings, five lines");
+    assert.match(page, />10:00<\/td><td>Flap 1<\/td><td>Open 5 min, closed by the board</);
+    assert.match(page, />Open 11 min, closed by the board at the second try</);
+    assert.match(page, />Open 2 min, closed by someone</);
+    assert.match(page, />13:00<\/td><td>Flap 1<\/td><td>Open 0 s, closed by someone</);
+    assert.match(page, />23:58<\/td><td>Flap 1<\/td><td>Open 5 min, closed by the board</, "it ended on the next day and stays with the day on which it began");
+    assert.doesNotMatch(page, /Switch pressed|Warning/);
+    assert.match(page, /5 openings, 2 closed by the board\./);
+    assert.match(page, new RegExp(`day, ${before.split("-").reverse().join("\\.")}<`), "the day is named");
+    assert.match(page, new RegExp(`href="/history\\?day=${yesterday}" rel="next"`));
+    assert.doesNotMatch(page, /data-live/, "a day that is over is not asked for again");
+
+    const every = await (await s.visit(`/history?day=${before}&steps`)).text();
+    assert.equal(every.match(/class="when"/g)?.length, 16, "every step of that day");
+    assert.match(every, />10:00:00<\/td><td>Flap 1<\/td><td>Switch pressed</);
+
+    const next = await (await s.visit(`/history?day=${yesterday}`)).text();
+    assert.equal(next.match(/class="when"/g)?.length, 1, "what ended an opening of the day before is no line here");
+    assert.match(next, /Yesterday, /);
+    assert.match(next, />Open 30 min, did not close by itself, closed by someone</);
+    assert.match(next, new RegExp(`href="/history\\?day=${before}" rel="prev"`));
+    assert.match(next, /href="\/history" rel="next"/, "today is the page without a day");
+
+    const today = await (await s.visit("/history")).text();
+    assert.match(today, /Today, /);
+    assert.match(today, /data-live="history"/);
+    assert.match(today, new RegExp(`href="/history\\?day=${yesterday}" rel="prev"`));
+    for (const odd of ["2026-02-31", "tomorrow", "9999-01-01", "0000-00-00"]) {
+      const answer = await s.visit(`/history?day=${odd}`);
+      assert.equal(answer.status, 200);
+      assert.match(await answer.text(), /Today, /, `${odd} is no day: the newest one shows`);
+    }
+    assert.match(await (await s.visit("/history?page=1")).text(), /Today, /, "an address from before the days");
   });
 
   await t.test("a new key ends the old one", async () => {
     const { rows } = await s.db.query("select id from boards");
-    const html = await (await s.send("/board", { act: "key", board: String(rows[0].id) })).text();
-    assert.match(html, /class="key"/);
+    await s.send("/board", { act: "key", board: String(rows[0].id) });
+    assert.equal((await sync(message())).status, 200, "not without the tick");
+    const made = await s.send("/board", { act: "key", sure: "on", board: String(rows[0].id) });
+    assert.equal(made.status, 303, "the key is not in the form's own answer, which a reload would send again");
+    const fresh = await s.shown(made);
+    assert.ok(fresh);
+    assert.equal(await s.shown(made), undefined, "shown once");
+    assert.match(await (await s.visit(made.headers.get("location")!)).text(), /The key was shown once/);
     assert.equal((await sync(message())).status, 401);
+    assert.equal((await sync(message(), fresh)).status, 200);
     await s.send("/board", { act: "remove", board: String(rows[0].id) });
     assert.equal((await s.db.query("select 1 from boards")).rowCount, 1, "not without the tick");
     await s.send("/board", { act: "remove", sure: "on", board: String(rows[0].id) });

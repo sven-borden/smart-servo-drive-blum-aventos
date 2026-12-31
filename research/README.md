@@ -45,7 +45,7 @@ Status tags: [confirmed] primary source quoted and independently checked; [uncer
 - Whether a sync partner is notified of every movement, including front-press openings, is an untested assumption. [uncertain]
 
 ### Operational behaviour
-- Normal opening is a brief push on the front (about 2 mm bumper travel); the switch "triggers opening or closing" and in practice toggles; the flap can be moved by hand at any time; none of these produce a switch frame except the switch press. [confirmed]
+- Normal opening is a brief push on the front (about 2 mm bumper travel); the switch "triggers opening or closing" and in practice toggles; the flap can be moved by hand at any time; none of these produce a switch frame except the switch press. [confirmed; corrected on 2026-12-27: a push on the front presses the switch, so it does send the switch's frame, see "Answered since" below]
 - Collision detection stops opening and closing on contact, even right after a close command. Lean protection ignores presses held too long. After a mains cut the flap stays put and a switch press re-activates the drive. Duty S3 5 %, max 10 movements per 10 min. LEDs only, no beeper. No timer, auto-close, app or API exists (SERVO-DRIVE flex has a 2.5/4/8 s hold-open for appliance doors; "SERVO-DRIVE smart" is an unreleased concept). What a switch press during motion does is undocumented. [confirmed]
 
 ### Electrical and wired options

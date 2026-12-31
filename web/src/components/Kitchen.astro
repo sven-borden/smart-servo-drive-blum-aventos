@@ -2,19 +2,23 @@
 // The cabinets as they hang, from the front, each as wide as it is. An open flap
 // is lifted above its cabinet, one that did not close hangs halfway, and where
 // nobody knows the outline is dashed.
-import type { Flap } from "../lib/store.ts";
-import { status } from "../lib/words.ts";
+import type { Board, Flap } from "../lib/store.ts";
+import { caption, silent } from "../lib/words.ts";
 
 interface Props {
   flaps: Flap[];
-  silent: boolean;
+  board: Board;
+  now: Date;
   /** The flap shown below the drawing. Without it the cabinets are not links. */
   shown?: Flap | undefined;
+  /** Something moves or has just moved: the page then asks for news more often. */
+  lively?: boolean;
 }
-const { flaps, silent, shown } = Astro.props;
+const { flaps, board, now, shown, lively = false } = Astro.props;
+const quiet = silent(board, now);
 
 const look = (flap: Flap) => {
-  if (silent || flap.trouble === 1 || flap.state === "unknown") return "lost";
+  if (quiet || flap.trouble === 1 || flap.state === "unknown") return "lost";
   if (flap.trouble === 2 || flap.state === "blocked") return "half";
   return flap.state === "closed" ? "closed" : "open";
 };
@@ -22,10 +26,9 @@ const GLASSES = [10, 27, 44, 61, 78].map((x) => `M${x} 50l2 22h8l2-22M${x} 92l2 
 const PLATES = [[12, 5], [42, 4], [72, 5]].map(([x, n]) => Array.from({ length: n! }, (_, i) => `M${x} ${70 - i * 4}h20M${x} ${112 - i * 4}h20`).join("")).join("");
 /** What the name says is inside. */
 const inside = (name: string) => (/glass|gläs|glas\b|verre|cup|mug|tasse|bol/i.test(name) ? GLASSES : /plate|assiette|teller|dish|vaisselle/i.test(name) ? PLATES : "");
-const word = (flap: Flap) => (silent ? `Last seen ${status(flap).word.toLowerCase()}` : status(flap).word);
 ---
 
-<div class="kitchen">
+<div class="kitchen" data-lively={lively ? "" : undefined}>
   <div class:list={["cabs", { many: flaps.length > 4 }]}>
     {
       flaps.map((flap) => {
@@ -43,7 +46,7 @@ const word = (flap: Flap) => (silent ? `Last seen ${status(flap).word.toLowerCas
             </svg>
             <span class="lab">
               <b class="label">{flap.name}</b>
-              <span class="caption muted">{word(flap)}</span>
+              <span class="caption muted">{caption(flap, board, now)}</span>
             </span>
           </Tag>
         );

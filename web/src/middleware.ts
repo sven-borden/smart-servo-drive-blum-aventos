@@ -1,6 +1,7 @@
 // Every request passes here: the passphrase, forms from other websites, headers.
 import { defineMiddleware } from "astro:middleware";
-import { COOKIE, cookieOpens, crossSite } from "./lib/gate.ts";
+import { addressFor } from "./lib/address.ts";
+import { COOKIE, cookieAges, cookieOpens, cookieOptions, cookieValue, crossSite } from "./lib/gate.ts";
 import { startClock } from "./lib/tell.ts";
 
 // The first request comes from the health check, seconds after the start.
@@ -23,10 +24,14 @@ export const onRequest = defineMiddleware(async (context, next) => {
     const hash = process.env["FLAPS_GATE_PASSPHRASE_HASH"];
     if (!OPEN.has(pathname)) {
       if (!hash) return new Response("FLAPS_GATE_PASSPHRASE_HASH is not set.", { status: 503 });
-      if (!cookieOpens(context.cookies.get(COOKIE)?.value, hash)) {
-        const back = context.request.method === "GET" && pathname !== "/" ? `?next=${encodeURIComponent(pathname)}` : "";
+      const cookie = context.cookies.get(COOKIE)?.value;
+      if (!cookieOpens(cookie, hash)) {
+        // Back to the same page afterwards, with what it was asked for: a day of the history, a cabinet.
+        const back = context.request.method === "GET" && pathname !== "/" ? `?next=${encodeURIComponent(pathname + context.url.search)}` : "";
         return context.redirect(`/enter${back}`, 303);
       }
+      // A device that is used is not asked again: its 180 days begin anew.
+      if (cookieAges(cookie)) context.cookies.set(COOKIE, cookieValue(hash), cookieOptions(addressFor(context.request, context.url).startsWith("https:")));
     }
     if (context.request.method !== "GET" && context.request.method !== "HEAD" && pathname !== "/api/device/sync" && crossSite(context.request.headers))
       return new Response("This form came from another website.", { status: 403 });

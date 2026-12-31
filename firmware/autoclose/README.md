@@ -25,9 +25,11 @@ The recorded press is a toggle: sent to a closed flap it would open it. So:
 - the message that moves the flap is sent once. The radio chip's own
   retransmissions carry the same packet number, which the receiver counts as one;
 - a press that was acknowledged but did not close the flap is not repeated:
-  something is in the way. The light stays amber until someone presses the switch;
-- a drive that stops answering, or answers neither open nor closed, is asked once
-  a minute, and nothing is sent. The light stays amber and the page says why;
+  something is in the way. The light stays amber until someone presses the switch,
+  closes the flap or taps "Close now";
+- a drive that stops answering, or answers neither open nor closed, is asked every
+  15 s and after the fifth time once a minute, and nothing is sent. The light then
+  stays amber and the page says why;
 - a press that never reached the drive is tried again after a minute, with a new
   warning, three times at most;
 - the board stays one move under Blum's limit of 10 in 10 minutes.
@@ -70,7 +72,7 @@ Both are optional.
 It shows each flap, changes the settings, adds a flap, and joins the home Wi-Fi
 and the website. The board keeps up to four home networks: it stays on the one it
 found, and when that one is lost it tries it again first, then the others by
-turns, every half minute. Anyone on the same network can open it; it has no password of
+turns, every half minute, or every minute while its own Wi-Fi is on. Anyone on the same network can open it; it has no password of
 its own. It answers only to its address and to the names a home network gives it
 (`flaps`, `flaps.local`, `flaps.home` and the like), so that another website
 cannot reach it through a browser.
@@ -107,9 +109,15 @@ as JSON.
 3. Press it once more. The board records that press, asks the drive for the
    position, and saves the flap.
 
+A flap with a switch on either side is added once, with either of them. All that is
+known says that both send to the drive's address, which is what the board listens
+to. To make sure, choose "Add a flap" again and press only the other one: the page
+must say that the board already knows it. Then choose "Stop".
+
 Each flap needs its own recording, because each drive has its own address. The
 switches of the first two flaps are listened to all the time, which is as many
-as the chip can tell apart by whole address. A third to sixth flap is found open
+as the chip can tell apart by whole address (up to 1.3.0 it heard only one of the
+two, see `EAR` in `blum.h`). A third to sixth flap is found open
 by the question every minute, so it may close up to a minute later than set; its
 switch is listened to while its warning runs and while it closes.
 
@@ -125,7 +133,7 @@ switch is listened to while its warning runs and while it closes.
 | `esb.h` | the frame decoder, a copy of `../nrf24_check/esb.h` |
 
 `test/run.sh` runs the rules and then the whole sketch against simulated flaps on
-a computer: 44 situations, among them a lost acknowledgement, an obstacle, a
+a computer: 46 situations, among them a lost acknowledgement, an obstacle, a
 drive out of reach, a tap at the last moment, a power cut and a website that is
 down.
 

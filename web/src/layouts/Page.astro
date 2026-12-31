@@ -7,8 +7,12 @@ interface Props {
   title: string;
   menu?: boolean;
   wide?: boolean;
+  /** The page keeps itself up to date: it then has a place to say that it cannot. */
+  live?: boolean;
+  /** Seconds after which the browser loads the page again, for a page that waits for the site to come back. */
+  again?: number;
 }
-const { title, menu = true, wide = false } = Astro.props;
+const { title, menu = true, wide = false, live = false, again } = Astro.props;
 const links = [
   { href: "/", text: "Flaps" },
   { href: "/history", text: "History" },
@@ -19,19 +23,20 @@ const here = (href: string) => (Astro.url.pathname === href ? "page" : href === 
 ---
 
 <!doctype html>
-<html lang="en" data-theme="light">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title === "Flaps" ? title : `${title} · Flaps`}</title>
     <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#1E1719" media="(prefers-color-scheme: dark)" />
+    {again && <meta http-equiv="refresh" content={String(again)} />}
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="preload" href={serif} as="font" type="font/woff2" crossorigin />
     <link rel="preload" href={sans} as="font" type="font/woff2" crossorigin />
-    <script is:inline src="/theme.js"></script>
   </head>
   <body>
     {
@@ -48,6 +53,14 @@ const here = (href: string) => (Astro.url.pathname === href ? "page" : href === 
       )
     }
     <main class:list={{ wide }}>
+      {
+        live && (
+          <div class="bc-alert bc-alert--warning" id="stale" role="status" hidden>
+            <p class="bc-alert__title">No connection to the site</p>
+            <p class="bc-alert__text">The page tries again by itself.</p>
+          </div>
+        )
+      }
       <slot />
     </main>
   </body>

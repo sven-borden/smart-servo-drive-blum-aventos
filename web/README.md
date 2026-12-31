@@ -12,8 +12,9 @@ the site down or the Wi-Fi off. The site adds:
   minutes, its name, and the length of the warning;
 - a flap that stays open for an hour, for cooking or putting the dishes away;
 - messages to the phones: a flap that did not close, a board that has been silent
-  for 10 minutes;
-- a history of one year, on the page and as a CSV file, and the week in numbers.
+  for 10 minutes, a board that has been without its radio module for as long;
+- a history of one year: a page for each day with one line for each time a flap
+  was open, every step on request and as a CSV file, and the week in numbers.
 
 It cannot move a flap. It only answers the board's own calls, and the answer has
 no line for that. Someone who gets into the site can change the settings, not
@@ -91,10 +92,12 @@ computer, against it. That last one needs a C++ compiler.
 
 ## Who can get in
 
-One passphrase opens the site for 180 days on a browser. Ten wrong tries from one
+One passphrase opens the site on a browser, for 180 days after the last visit: a
+device that is used is not asked again, and each one can forget the passphrase in
+the settings. Ten wrong tries from one
 address, or one IPv6 connection, close the door to it for 15 minutes. At
 borden.ch the proxies do not pass the visitor's address on, so all visitors count
-as one, with 100 tries. A new passphrase logs every browser out. The phones that
+as one, with 100 tries. From everywhere together it is 600. A new passphrase logs every browser out. The phones that
 receive messages are listed in the settings and removed there.
 
 The board has a key of its own, of which the database keeps only the hash; "Make

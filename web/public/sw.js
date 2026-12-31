@@ -10,7 +10,13 @@ self.addEventListener("push", (event) => {
   } catch {
     // A message must be shown in any case, or the browser ends the subscription.
   }
-  event.waitUntil(self.registration.showNotification(note.title, { body: note.body, tag: note.tag, icon: "/icon-192.png", badge: "/badge-96.png" }));
+  // A message with the tag of one that is still shown takes its place. Without
+  // "renotify" that happens without a sound, and the second time a flap did not
+  // close would go unnoticed. Where a browser does not know the word, the time in
+  // the text still tells the two apart.
+  event.waitUntil(
+    self.registration.showNotification(note.title, { body: note.body, tag: note.tag, renotify: Boolean(note.tag), timestamp: Date.now(), icon: "/icon-192.png", badge: "/badge-96.png" }),
+  );
 });
 
 // Browsers renew a subscription now and then; the site needs the new one.

@@ -1,0 +1,33 @@
+---
+// A page could not be made, most often because the database is away. The answer
+// keeps its status 500, so that whatever watches the site still sees the fault.
+// Nothing here asks the database.
+import Page from "../layouts/Page.astro";
+
+interface Props {
+  error: unknown;
+}
+// The board and the scripts of the pages read the status only.
+if (Astro.url.pathname.startsWith("/api/")) return new Response("The site has trouble.\n", { status: 500 });
+
+/** An error's code and message, and those of the errors inside it. */
+const signs = (error: unknown): string =>
+  error instanceof AggregateError
+    ? error.errors.map(signs).join(" ")
+    : error instanceof Error
+      ? `${String((error as { code?: unknown }).code ?? "")} ${error.message} ${signs(error.cause)}`
+      : "";
+// What Postgres and the network say when the database cannot be reached or has gone away.
+const database = /\bE(?:CONNREFUSED|CONNRESET|NOTFOUND|HOSTUNREACH|TIMEDOUT|PIPE|AI_AGAIN)\b|\b(?:08\w{3}|57P0\d|53300)\b|Connection terminated|timeout exceeded when trying to connect/.test(
+  signs(Astro.props.error),
+);
+---
+
+<Page title="Not working" again={10}>
+  <h1 class="h2 bc-point">{database ? "The site cannot reach its database" : "The site has trouble"}</h1>
+  <p>The board goes on closing the flaps by itself: it does not need this site for that.</p>
+  <p class="muted">This page tries again every 10 seconds. What was just sent may not be saved.</p>
+  <div>
+    <a class="bc-btn bc-btn--primary" href="">Try again now</a>
+  </div>
+</Page>

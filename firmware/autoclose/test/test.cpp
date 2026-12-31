@@ -8,7 +8,8 @@ static int failures = 0, checks = 0;
 
 struct Log : flap::Sink {
   std::vector<flap::Kind> all;
-  void event(flap::Kind k, int) override { all.push_back(k); }
+  int last = 0;   // the value of the latest
+  void event(flap::Kind k, int v) override { all.push_back(k); last = v; }
   int count(flap::Kind k) const { int n = 0; for (auto x : all) n += x == k; return n; }
 };
 
@@ -56,6 +57,32 @@ int main() {
     b.run(30000);
     CHECK(b.sends == 1 && b.f.state == CLOSED && b.log.count(K_AUTOCLOSED) == 1);
     CHECK(b.lastSend - opened >= 305000 && b.lastSend - opened < 307000);
+  }
+  for (bool added : {false, true}) {   // open at the first answer: found so after a start, opened by the recorded press if just added
+    Bench b;
+    b.f.start(b.t, added);
+    b.real = blum::OPEN;
+    b.run(5000);
+    CHECK(b.f.state == OPEN && b.log.count(K_OPENED) == 1 && b.log.last == (added ? 0 : 1));
+  }
+  {  // listening to two flaps: the lowest byte tells them apart, and the CRC covers the whole address
+    const uint8_t left[3] = {0x20, 0x34, 0x57};
+    blum::Recording r = blum::firstFlap();
+    uint8_t a[blum::EAR], c[blum::EAR];
+    blum::earRegister(r.link, a);
+    blum::earRegister(left, c);
+    CHECK(a[0] == 0xF3 && a[3] == 0xDD && a[0] != c[0]);
+    CHECK(!blum::earsClash(r.link, left) && blum::earsClash(left, left));
+    for (uint8_t pipe : {0x01, 0x03}) {
+      uint8_t air[5], bits[48] = {0};
+      blum::address(r.link, pipe, air);
+      esb::encode(bits, sizeof bits, 0, air, 5, r.up, blum::LONG_LEN, 1, false);
+      blum::Frame f;
+      CHECK(blum::decodeEar(r.link, bits + blum::EAR, f) && f.len == blum::LONG_LEN && !memcmp(f.p, r.up, blum::LONG_LEN));
+      CHECK(!blum::decodeEar(left, bits + blum::EAR, f));
+      bits[blum::EAR] ^= 0x04;
+      CHECK(!blum::decodeEar(r.link, bits + blum::EAR, f));
+    }
   }
   {  // the same across the 49.7 day turn of millis()
     Bench b(0xFFFFFFFFu - 100000);
@@ -417,6 +444,34 @@ int main() {
   CHECK(!p.note(blum::TYPE_UP, up, 1100) && !p.note(blum::TYPE_UP, up, 1110));
   up[11] = 8;
   CHECK(p.note(blum::TYPE_UP, up, 9000) && p.heard == 2 && p.missed == 2);
+  {  // Two switches on one drive, each with its own counter, by turns and at the same time.
+    blum::Presses q;
+    uint8_t d[2][7] = {{1, 1, 1, 0x0A, 2, 7, 0}, {2, 2, 2, 0x0A, 2, 7, 0}}, u[2][14] = {{1, 1, 1, 0x0B, 2}, {2, 2, 2, 0x0B, 2}};
+    u[0][11] = 10;
+    u[1][11] = 60;
+    uint32_t t = 0xFFFFF000u;   // across the turn of millis()
+    for (int k = 0; k < 20; k++) {
+      int w = k % 3 == 1;
+      d[w][5]++, u[w][11]++;
+      CHECK(q.note(blum::TYPE_DOWN, d[w], t += 5000) && !q.note(blum::TYPE_UP, u[w], t += 100));
+    }
+    CHECK(q.heard == 20 && q.missed == 0);
+    d[1][5] = ++d[0][5];
+    u[0][11]++, u[1][11]++;
+    CHECK(q.note(blum::TYPE_DOWN, d[0], t += 5000) && q.note(blum::TYPE_DOWN, d[1], t += 5));
+    CHECK(!q.note(blum::TYPE_UP, u[0], t += 100) && !q.note(blum::TYPE_UP, u[1], t += 5));
+    CHECK(q.heard == 22 && q.missed == 0);
+    // A seventh takes the place of the one that has been quiet the longest, the second stays known.
+    for (uint8_t id = 3; id <= 7; id++) {
+      uint8_t other[7] = {id, id, id, 0x0A, 2, 7, 0};
+      if (id == 4) q.note(blum::TYPE_UP, (u[1][11]++, u[1]), t += 1000);
+      CHECK(q.note(blum::TYPE_DOWN, other, t += 1000));
+    }
+    u[1][11] += 3;
+    CHECK(q.note(blum::TYPE_UP, u[1], t += 1000) && q.missed == 2);
+    u[0][11] += 3;
+    CHECK(q.note(blum::TYPE_UP, u[0], t += 1000) && q.missed == 2);
+  }
   // Wi-Fi channels against 2404 and 2452 MHz.
   CHECK(blum::wifiClash(1) && !blum::wifiClash(6) && blum::wifiClash(9) && blum::wifiClash(11) && !blum::wifiClash(13));
 

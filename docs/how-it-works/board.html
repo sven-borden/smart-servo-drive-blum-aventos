@@ -1,0 +1,1113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The board: its rules and its program</title>
+<meta name="claude:search" content="How the ESP32-C6 board that closes a Blum AVENTOS flap decides and how its firmware is built: the six states of a flap and what leads from one to the next, every timing with the name of its constant, what the board does when something goes wrong, the light and the button, several flaps, the files, the main loop, what is stored, the board's own page, Wi-Fi, log and USB commands, and where to change what.">
+<!-- borden:start · the Borden Consulting brand, written by brand_page.py from the design system: change the system, not this block -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Sans+3:ital,wght@0,400..700;1,400..700&family=Source+Serif+4:ital,opsz,wght@0,8..60,400..600;1,8..60,400..600&family=Source+Code+Pro:wght@400..600&display=swap">
+<style id="borden">
+/* Borden Consulting — tokens. Generated from project/tokens.json by tools/build_tokens.py. Do not edit. */
+:root {
+  --surface: #F6F3F4;
+  --surface-raised: #FFFFFF;
+  --surface-tint: #F1E3E6;
+  --line: #E2DADC;
+  --line-strong: #8E8286;
+  --ink: #1B1416;
+  --ink-muted: #6A5F63;
+  --bordeaux: #6E1428;
+  --bordeaux-deep: #4A0C1A;
+  --on-bordeaux: #FBF6F7;
+  --rose: #E9A3B3;
+  --action: #6E1428;
+  --action-hover: #560E1E;
+  --on-action: #FBF6F7;
+  --link: #6E1428;
+  --focus: var(--link);
+  --success: #1D6B63;
+  --success-soft: #DFF1EE;
+  --warning: #7D5200;
+  --warning-soft: #FAEFD6;
+  --danger: #B4301C;
+  --danger-soft: #FBE6E1;
+  --info: #2B5C87;
+  --info-soft: #E2ECF5;
+  --chart-1: #6E1428;
+  --chart-2: #A64D63;
+  --chart-3: #8B8084;
+  --chart-4: #D4BDC2;
+  --shadow-overlay: 0 1px 2px rgba(27,20,22,0.06), 0 12px 32px rgba(27,20,22,0.12);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+  --surface: #141011;
+  --surface-raised: #1E1719;
+  --surface-tint: #3A1721;
+  --line: #372B2E;
+  --line-strong: #7F7074;
+  --ink: #F4EDEE;
+  --ink-muted: #AC9DA1;
+  --bordeaux: #6E1428;
+  --bordeaux-deep: #4A0C1A;
+  --on-bordeaux: #FBF6F7;
+  --rose: #E9A3B3;
+  --action: #B5335A;
+  --action-hover: #C4476B;
+  --on-action: #FFFFFF;
+  --link: #EB9DB0;
+  --focus: var(--link);
+  --success: #7FD1C4;
+  --success-soft: #0F2725;
+  --warning: #E5BE6A;
+  --warning-soft: #2E2408;
+  --danger: #F3A294;
+  --danger-soft: #35140E;
+  --info: #9CC3E6;
+  --info-soft: #122535;
+  --chart-1: #F0B3C1;
+  --chart-2: #CC5D77;
+  --chart-3: #6F6266;
+  --chart-4: #3D3235;
+  --shadow-overlay: 0 1px 2px rgba(0,0,0,0.4), 0 12px 32px rgba(0,0,0,0.5);
+  color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --surface: #141011;
+  --surface-raised: #1E1719;
+  --surface-tint: #3A1721;
+  --line: #372B2E;
+  --line-strong: #7F7074;
+  --ink: #F4EDEE;
+  --ink-muted: #AC9DA1;
+  --bordeaux: #6E1428;
+  --bordeaux-deep: #4A0C1A;
+  --on-bordeaux: #FBF6F7;
+  --rose: #E9A3B3;
+  --action: #B5335A;
+  --action-hover: #C4476B;
+  --on-action: #FFFFFF;
+  --link: #EB9DB0;
+  --focus: var(--link);
+  --success: #7FD1C4;
+  --success-soft: #0F2725;
+  --warning: #E5BE6A;
+  --warning-soft: #2E2408;
+  --danger: #F3A294;
+  --danger-soft: #35140E;
+  --info: #9CC3E6;
+  --info-soft: #122535;
+  --chart-1: #F0B3C1;
+  --chart-2: #CC5D77;
+  --chart-3: #6F6266;
+  --chart-4: #3D3235;
+  --shadow-overlay: 0 1px 2px rgba(0,0,0,0.4), 0 12px 32px rgba(0,0,0,0.5);
+  color-scheme: dark;
+}
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+  --space-9: 96px;
+  --space-10: 128px;
+  --radius-sm: 2px;
+  --radius-md: 3px;
+  --radius-lg: 4px;
+  --radius-pill: 999px;
+  --control-sm: 32px;
+  --control-md: 40px;
+  --control-lg: 48px;
+  --hairline: 1px;
+  --focus-width: 2px;
+  --container: 1120px;
+  --container-narrow: 720px;
+  --measure: 66ch;
+  --gutter: 24px;
+  --breakpoint-md: 768px;
+  --breakpoint-lg: 1024px;
+  --font-serif: "Source Serif 4", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --font-sans: "Source Sans 3", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-mono: "Source Code Pro", ui-monospace, Menlo, Consolas, monospace;
+  --font-system: system-ui, -apple-system, "Segoe UI Variable Display", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-rounded: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+}
+.display { font-family: var(--font-serif); font-size: 56px; line-height: 60px; font-weight: 500; letter-spacing: -0.02em; }
+.h1 { font-family: var(--font-serif); font-size: 40px; line-height: 46px; font-weight: 500; letter-spacing: -0.02em; }
+.h2 { font-family: var(--font-serif); font-size: 30px; line-height: 36px; font-weight: 500; letter-spacing: -0.015em; }
+.h3 { font-family: var(--font-serif); font-size: 24px; line-height: 30px; font-weight: 500; letter-spacing: -0.01em; }
+.h4 { font-family: var(--font-serif); font-size: 20px; line-height: 26px; font-weight: 500; letter-spacing: -0.01em; }
+.figure { font-family: var(--font-serif); font-size: 56px; line-height: 56px; font-weight: 500; letter-spacing: -0.02em; }
+.quote { font-family: var(--font-serif); font-size: 24px; line-height: 32px; font-weight: 400; font-style: italic; }
+.lead { font-family: var(--font-sans); font-size: 20px; line-height: 30px; font-weight: 400; }
+.body { font-family: var(--font-sans); font-size: 17px; line-height: 26px; font-weight: 400; }
+.body-sm { font-family: var(--font-sans); font-size: 15px; line-height: 22px; font-weight: 400; }
+.caption { font-family: var(--font-sans); font-size: 13px; line-height: 18px; font-weight: 400; }
+.label { font-family: var(--font-sans); font-size: 14px; line-height: 20px; font-weight: 500; }
+.button { font-family: var(--font-sans); font-size: 15px; line-height: 20px; font-weight: 500; letter-spacing: 0.01em; }
+.eyebrow { font-family: var(--font-sans); font-size: 12px; line-height: 16px; font-weight: 600; letter-spacing: 0.16em; }
+.code { font-family: var(--font-mono); font-size: 14px; line-height: 22px; font-weight: 400; }
+.slide-title { font-family: var(--font-serif); font-size: 152px; line-height: 160px; font-weight: 500; letter-spacing: -0.02em; }
+.slide-headline { font-family: var(--font-serif); font-size: 84px; line-height: 92px; font-weight: 500; letter-spacing: -0.02em; }
+.slide-figure { font-family: var(--font-serif); font-size: 172px; line-height: 164px; font-weight: 500; letter-spacing: -0.02em; }
+.slide-sub { font-family: var(--font-serif); font-size: 48px; line-height: 56px; font-weight: 500; letter-spacing: -0.01em; }
+.slide-body { font-family: var(--font-sans); font-size: 48px; line-height: 64px; font-weight: 400; }
+.slide-caption { font-family: var(--font-sans); font-size: 40px; line-height: 52px; font-weight: 400; }
+.slide-eyebrow { font-family: var(--font-sans); font-size: 32px; line-height: 40px; font-weight: 600; letter-spacing: 0.16em; }
+.slide-foot { font-family: var(--font-sans); font-size: 28px; line-height: 36px; font-weight: 600; letter-spacing: 0.14em; }
+
+
+/* Borden Consulting — component styles.
+   Every colour, size and radius comes from a token (tokens.css). Classes are prefixed bc-.
+   Loads after tokens.css. Fonts: Source Serif 4 and Source Sans 3, from dist/fonts.css or Google Fonts. */
+
+body { margin: 0; background: var(--surface); color: var(--ink); font-family: var(--font-sans); font-size: 15px; line-height: 22px; -webkit-font-smoothing: antialiased; }
+:where([class*="bc-"]), :where([class*="bc-"])::before, :where([class*="bc-"])::after { box-sizing: border-box; }
+
+/* Layout helpers used by the previews */
+.bc-demo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); padding: var(--space-5); }
+.bc-demo--stack { display: grid; align-items: start; gap: var(--space-5); }
+.bc-demo--flush { padding: 0; gap: 0; }
+
+/* ---------- Brand ---------- */
+
+/* A bordeaux field. Inside, the tokens point at their on-bordeaux versions, so every component follows without a
+   rule of its own: text, links and lines in on-bordeaux, the point in rose, the primary action reversed.
+   The field keeps the page's own values under --page-*. A component that paints a light ground of its own
+   inside the field (a card, an input, a badge) takes them back, and reads there as it does on the page. */
+.bc-on-bordeaux { background: var(--bordeaux); color: var(--on-bordeaux);
+  --page-ink: var(--ink); --page-ink-muted: var(--ink-muted); --page-link: var(--link); --page-focus: var(--focus);
+  --page-line: var(--line); --page-line-strong: var(--line-strong); --page-surface-tint: var(--surface-tint);
+  --page-action: var(--action); --page-action-hover: var(--action-hover); --page-on-action: var(--on-action); }
+.bc-on-bordeaux > * { --ink: var(--on-bordeaux); --ink-muted: var(--on-bordeaux); --link: var(--on-bordeaux); --focus: var(--on-bordeaux);
+  --line: var(--on-bordeaux); --line-strong: var(--on-bordeaux); --surface-tint: var(--bordeaux-deep);
+  --action: var(--on-bordeaux); --action-hover: var(--rose); --on-action: var(--bordeaux); --point: var(--rose); }
+.bc-on-bordeaux :is(.bc-card, .bc-stats, .bc-badge, .bc-tag, .bc-alert, .bc-menu, .bc-media__frame, .bc-slide__plate, .bc-slide__box, .bc-slide__option, .bc-slide__device--browser) {
+  --ink: var(--page-ink); --ink-muted: var(--page-ink-muted); --link: var(--page-link); --focus: var(--page-focus);
+  --line: var(--page-line); --line-strong: var(--page-line-strong); --surface-tint: var(--page-surface-tint);
+  --action: var(--page-action); --action-hover: var(--page-action-hover); --on-action: var(--page-on-action); --point: initial; }
+/* A control keeps its own text and border on its light ground; its focus ring stays on-bordeaux, on the field. */
+.bc-on-bordeaux :is(.bc-input, .bc-select, .bc-textarea, .bc-check input) { --ink: var(--page-ink); --ink-muted: var(--page-ink-muted); --line-strong: var(--page-line-strong); }
+
+/* Logo: an inline <svg class="bc-logo bc-logo--wordmark"><use href="#bc-wordmark"/></svg>. Set its height with --logo-h. */
+.bc-logo { display: block; flex: none; height: var(--logo-h, 28px); width: auto; overflow: visible;
+  --logo-word: var(--ink); --logo-point: var(--point, var(--link)); --logo-desc: var(--ink-muted); }
+.bc-logo--logo { aspect-ratio: 3668.25 / 1313.8; }
+.bc-logo--wordmark { aspect-ratio: 3668.25 / 743; }
+.bc-logo--mark { aspect-ratio: 847.25 / 664; }
+.bc-logo--reversed { --logo-word: var(--on-bordeaux); --logo-point: var(--rose); --logo-desc: var(--on-bordeaux); }
+.bc-appicon { display: grid; place-items: center; flex: none; width: var(--icon, 56px); aspect-ratio: 1; border-radius: 22%; background: var(--bordeaux); }
+.bc-appicon .bc-logo { height: 42%; --logo-word: var(--on-bordeaux); --logo-point: var(--rose); }
+
+/* The point: the logo's square full stop, reused as a device. */
+.bc-point::after { content: ""; display: inline-block; width: .1675em; height: .1675em; margin-left: .084em; background: var(--point, var(--link)); }
+.bc-points { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.bc-points li { position: relative; padding-left: var(--space-5); }
+.bc-points li::before { content: ""; position: absolute; left: 0; top: .58em; width: 6px; height: 6px; background: var(--point, var(--link)); }
+.bc-endmark { display: block; width: 8px; height: 8px; background: var(--point, var(--link)); }
+
+/* A guest: a product shown in its own colours. The page sets --guest-bg, --guest-ink and --guest-point on the
+   element, from the product's own palette. Inside, the tokens point at them, so every component follows. */
+.bc-guest { --surface: var(--guest-bg); --surface-raised: var(--guest-bg); --surface-tint: var(--guest-bg);
+  --ink: var(--guest-ink); --ink-muted: var(--guest-ink); --link: var(--guest-ink); --focus: var(--guest-ink);
+  --line: var(--guest-ink); --line-strong: var(--guest-ink);
+  --action: var(--guest-ink); --action-hover: var(--guest-ink); --on-action: var(--guest-bg);
+  background: var(--guest-bg); color: var(--guest-ink); }
+.bc-guest .bc-point::after, .bc-guest .bc-points li::before, .bc-guest .bc-endmark { background: var(--guest-point, var(--guest-ink)); }
+/* The guest's name: outlines placed like a logo, one <svg> per word, or the visitor's system face. */
+.bc-guest__name { margin: 0; color: var(--guest-ink); }
+.bc-guest__name svg { display: inline-block; width: auto; max-width: 100%; fill: currentColor; overflow: visible; }
+.bc-guest__name--system { font-family: var(--font-system); font-weight: 800; letter-spacing: -.03em; }
+.bc-guest__name--rounded { font-family: var(--font-rounded); font-weight: 700; letter-spacing: -.02em; }
+
+/* ---------- Actions ---------- */
+
+.bc-btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: var(--control-md); padding: 0 var(--space-4);
+  border: var(--hairline) solid transparent; border-radius: var(--radius-md); background: none; color: var(--ink);
+  font: 500 15px/20px var(--font-sans); letter-spacing: .01em; white-space: nowrap; text-decoration: none; cursor: pointer;
+  transition: background-color .12s, border-color .12s, color .12s; }
+.bc-btn--primary { background: var(--action); color: var(--on-action); }
+.bc-btn--primary:hover { background: var(--action-hover); }
+.bc-btn--secondary { border-color: var(--ink); }
+.bc-btn--secondary:hover { background: var(--surface-tint); }
+.bc-btn--text { min-height: 0; padding: 0; border-radius: 0; color: var(--link); text-decoration: underline; text-underline-offset: .32em; text-decoration-thickness: 1px; }
+.bc-btn--text:hover { text-decoration-thickness: 2px; }
+.bc-btn--sm { min-height: var(--control-sm); padding: 0 var(--space-3); font-size: 14px; }
+.bc-btn--lg { min-height: var(--control-lg); padding: 0 var(--space-5); font-size: 16px; }
+.bc-btn--text.bc-btn--sm, .bc-btn--text.bc-btn--lg { min-height: 0; padding: 0; }
+.bc-btn:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
+.bc-btn[disabled], .bc-btn[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
+
+.bc-link { color: var(--link); text-decoration: underline; text-underline-offset: .2em; text-decoration-thickness: 1px; }
+.bc-link:hover { text-decoration-thickness: 2px; }
+.bc-link:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; border-radius: var(--radius-sm); }
+
+/* ---------- Forms ---------- */
+
+.bc-field { display: grid; gap: var(--space-2); align-content: start; min-width: 0; }
+.bc-field__label { font: 500 14px/20px var(--font-sans); color: var(--ink); }
+.bc-field__help { margin: 0; font: 400 13px/18px var(--font-sans); color: var(--ink-muted); }
+.bc-field__error { display: flex; align-items: baseline; gap: var(--space-2); margin: 0; font: 500 13px/18px var(--font-sans); color: var(--danger); }
+.bc-field__error::before { content: ""; flex: none; width: 7px; height: 7px; background: currentColor; }
+.bc-input, .bc-select, .bc-textarea { display: block; width: 100%; min-width: 0; min-height: var(--control-md); padding: 0 var(--space-3);
+  border: var(--hairline) solid var(--line-strong); border-radius: var(--radius-lg); background-color: var(--surface-raised); color: var(--ink);
+  font: 400 15px/22px var(--font-sans); }
+.bc-textarea { min-height: 96px; padding-block: var(--space-2); resize: vertical; }
+.bc-input::placeholder, .bc-textarea::placeholder { color: var(--ink-muted); opacity: 1; }
+.bc-input:hover, .bc-select:hover, .bc-textarea:hover { border-color: var(--ink-muted); }
+.bc-input:focus-visible, .bc-select:focus-visible, .bc-textarea:focus-visible, .bc-input.is-focus { outline: var(--focus-width) solid var(--focus); outline-offset: 1px; border-color: var(--focus); }
+.bc-input[aria-invalid="true"], .bc-select[aria-invalid="true"], .bc-textarea[aria-invalid="true"] { border-color: var(--danger); }
+.bc-input[disabled], .bc-select[disabled], .bc-textarea[disabled] { opacity: .55; cursor: not-allowed; }
+.bc-select { appearance: none; -webkit-appearance: none; padding-right: var(--space-6);
+  background-image: linear-gradient(45deg, transparent 50%, var(--ink-muted) 50%), linear-gradient(135deg, var(--ink-muted) 50%, transparent 50%);
+  background-position: calc(100% - 18px) 50%, calc(100% - 13px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
+
+.bc-check { display: inline-flex; align-items: flex-start; gap: var(--space-2); font: 400 15px/22px var(--font-sans); color: var(--ink); cursor: pointer; }
+.bc-check input { appearance: none; -webkit-appearance: none; display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; margin: 2px 0 0;
+  border: var(--hairline) solid var(--line-strong); border-radius: var(--radius-sm); background: var(--surface-raised); cursor: pointer; }
+.bc-check input[type="radio"] { border-radius: 50%; }
+.bc-check input:checked { background: var(--action); border-color: var(--action); }
+.bc-check input[type="checkbox"]:checked::after { content: ""; width: 9px; height: 5px; border-left: 2px solid var(--on-action); border-bottom: 2px solid var(--on-action); transform: translateY(-1px) rotate(-45deg); }
+.bc-check input[type="radio"]:checked::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--on-action); }
+.bc-check input:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
+.bc-check input[disabled] { opacity: .5; cursor: not-allowed; }
+.bc-check--switch input[type="checkbox"] { position: relative; width: 36px; height: 20px; margin-top: 1px; border-radius: var(--radius-pill); }
+.bc-check--switch input[type="checkbox"]::after, .bc-check--switch input[type="checkbox"]:checked::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px;
+  border: 0; border-radius: 50%; background: var(--line-strong); transform: none; transition: transform .12s; }
+.bc-check--switch input[type="checkbox"]:checked::after { background: var(--on-action); transform: translateX(16px); }
+
+/* ---------- Status ---------- */
+
+.bc-badge { display: inline-flex; align-items: center; gap: var(--space-2); height: 24px; padding: 0 var(--space-3) 0 10px;
+  border: var(--hairline) solid var(--line); border-radius: var(--radius-pill); background: var(--surface-raised); color: var(--ink);
+  font: 500 13px/1 var(--font-sans); white-space: nowrap; }
+.bc-badge::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ink); }
+.bc-badge--active::before { background: var(--link); }
+.bc-badge--planned::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ink-muted); }
+
+.bc-tag { display: inline-flex; align-items: center; height: 24px; padding: 0 var(--space-3); border-radius: var(--radius-pill);
+  background: var(--surface-tint); color: var(--link); font: 600 12px/1 var(--font-sans); letter-spacing: .02em; white-space: nowrap; }
+.bc-tag--neutral { background: var(--line); color: var(--ink); }
+
+/* Each status has its own shape as well as its own colour: circle, diamond, square, ring. */
+.bc-alert, .bc-status { --a-ink: var(--info); --a-soft: var(--info-soft); }
+.bc-alert--success, .bc-status--success { --a-ink: var(--success); --a-soft: var(--success-soft); }
+.bc-alert--warning, .bc-status--warning { --a-ink: var(--warning); --a-soft: var(--warning-soft); }
+.bc-alert--danger, .bc-status--danger { --a-ink: var(--danger); --a-soft: var(--danger-soft); }
+.bc-alert { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 var(--space-3); padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg); background: var(--a-soft); color: var(--ink); font: 400 15px/22px var(--font-sans); }
+.bc-alert::before, .bc-status::before { content: ""; flex: none; width: 9px; height: 9px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--a-ink); }
+.bc-alert::before { grid-row: span 2; margin-top: 7px; }
+.bc-alert--success::before, .bc-status--success::before { background: var(--a-ink); }
+.bc-alert--warning::before, .bc-status--warning::before { border-radius: 0; background: var(--a-ink); transform: rotate(45deg) scale(.85); }
+.bc-alert--danger::before, .bc-status--danger::before { border-radius: 0; background: var(--a-ink); }
+.bc-alert__title { margin: 0; font-weight: 600; color: var(--a-ink); }
+.bc-alert__text { margin: 0; grid-column: 2; }
+.bc-status { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 26px; padding: 0 10px; border-radius: var(--radius-lg);
+  background: var(--a-soft); color: var(--a-ink); font: 500 13px/18px var(--font-sans); white-space: nowrap; }
+
+/* ---------- Data ---------- */
+
+.bc-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); border: var(--hairline) solid var(--line); border-radius: var(--radius-lg); background: var(--surface-raised); overflow: hidden; }
+.bc-stat { display: grid; gap: var(--space-1); align-content: start; margin: 0 0 0 -1px; padding: var(--space-3) var(--space-4); border-left: var(--hairline) solid var(--line); }
+.bc-stat__label { font: 400 13px/18px var(--font-sans); color: var(--ink-muted); }
+.bc-stat__value { margin: 0; font: 500 28px/32px var(--font-serif); letter-spacing: -.02em; font-variant-numeric: tabular-nums lining-nums; color: var(--ink); }
+.bc-stat__unit { margin-left: .4em; font: 500 12px/1 var(--font-sans); letter-spacing: 0; color: var(--ink-muted); }
+
+.bc-table { width: 100%; border-collapse: collapse; font: 400 15px/22px var(--font-sans); color: var(--ink); }
+.bc-table th { padding: var(--space-2) var(--space-3); border-bottom: var(--hairline) solid var(--line); text-align: left; font: 500 13px/18px var(--font-sans); color: var(--ink-muted); }
+.bc-table td { padding: var(--space-3); border-bottom: var(--hairline) solid var(--line); vertical-align: middle; }
+.bc-table .bc-num { text-align: right; font-variant-numeric: tabular-nums lining-nums; }
+.bc-table tr[aria-selected="true"] td { background: var(--surface-tint); }
+
+/* Bars carry their value as a label, so the chart reads without a legend and without colour. */
+.bc-bars { display: grid; gap: var(--space-3); justify-self: stretch; width: 100%; min-width: 0; font: 400 13px/18px var(--font-sans); color: var(--ink); }
+.bc-bars__row { display: grid; grid-template-columns: minmax(0, 8.5em) minmax(0, 1fr); gap: var(--space-3); align-items: center; }
+.bc-bars__label { color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bc-bars__group { display: grid; gap: 3px; }
+.bc-bar { display: flex; align-items: center; gap: var(--space-2); }
+.bc-bar i { display: block; flex: none; width: var(--v); max-width: calc(100% - 4.5em); height: 10px; border-radius: 1px; background: var(--chart-1); }
+.bc-bar b { font-weight: 500; font-variant-numeric: tabular-nums lining-nums; white-space: nowrap; }
+.bc-bar--2 i { background: var(--chart-2); }
+.bc-bar--3 i { background: var(--chart-3); }
+.bc-bar--4 i { background: var(--chart-4); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.bc-bars__key { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); color: var(--ink-muted); }
+.bc-bars__key span { display: inline-flex; align-items: center; gap: var(--space-2); }
+.bc-bars__key i { display: block; width: 12px; height: 10px; border-radius: 1px; background: var(--chart-1); }
+.bc-bars__key .bc-bar--2 { background: var(--chart-2); }
+.bc-bars__key .bc-bar--3 { background: var(--chart-3); }
+.bc-bars__key .bc-bar--4 { background: var(--chart-4); box-shadow: inset 0 0 0 1px var(--line-strong); }
+
+.bc-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--space-5); }
+.bc-figure { display: grid; gap: var(--space-2); align-content: start; margin: 0; padding-top: var(--space-3); border-top: var(--hairline) solid var(--line); }
+.bc-figure--lead { border-top-color: var(--link); }
+.bc-figure__value { margin: 0; font: 500 56px/56px var(--font-serif); letter-spacing: -.02em; font-variant-numeric: tabular-nums lining-nums; color: var(--ink); }
+.bc-figure--lead .bc-figure__value { color: var(--link); }
+.bc-figure__unit { margin-left: .35em; font: 500 13px/1 var(--font-sans); letter-spacing: 0; color: var(--ink-muted); }
+.bc-figure__label { margin: 0; font: 400 15px/22px var(--font-sans); color: var(--ink-muted); }
+
+/* ---------- Content ---------- */
+
+.bc-eyebrow { margin: 0; font: 600 12px/16px var(--font-sans); letter-spacing: .16em; text-transform: uppercase; color: var(--link); }
+.bc-heading { display: grid; gap: var(--space-3); justify-items: start; }
+.bc-heading__title { margin: 0; font: 500 30px/36px var(--font-serif); letter-spacing: -.015em; text-wrap: balance; color: var(--ink); }
+.bc-heading__lede { margin: 0; max-width: var(--measure); font: 400 17px/26px var(--font-sans); color: var(--ink-muted); }
+
+.bc-card { display: grid; gap: var(--space-3); align-content: start; justify-items: start; padding: var(--space-5); border: var(--hairline) solid var(--line); border-radius: var(--radius-lg); background: var(--surface-raised); color: var(--ink); }
+.bc-card__title { margin: 0; font: 500 20px/26px var(--font-serif); letter-spacing: -.01em; }
+.bc-card__text { margin: 0; font: 400 15px/22px var(--font-sans); color: var(--ink-muted); }
+.bc-card__meta { margin: 0; font: 400 13px/18px var(--font-sans); color: var(--ink-muted); }
+/* A card with a picture: the still on top, the content in the body. */
+.bc-card--media { padding: 0; gap: 0; overflow: hidden; justify-items: stretch; }
+.bc-card__media { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; border-bottom: var(--hairline) solid var(--line); }
+.bc-card__body { display: grid; gap: var(--space-3); align-content: start; justify-items: start; padding: var(--space-5); }
+
+.bc-quote { display: flex; flex-direction: column; justify-content: space-between; gap: var(--space-6); margin: 0; padding: var(--space-5); border-radius: var(--radius-sm); background: var(--bordeaux); color: var(--on-bordeaux); }
+.bc-quote p { margin: 0; font: italic 400 24px/32px var(--font-serif); }
+.bc-quote footer { font: 600 12px/16px var(--font-sans); letter-spacing: .16em; text-transform: uppercase; }
+
+/* Prose: long text, such as rendered Markdown. The elements inside need no classes. */
+.bc-prose { display: grid; gap: var(--space-4); max-width: var(--measure); font: 400 17px/26px var(--font-sans); color: var(--ink); }
+.bc-prose > * { margin: 0; }
+.bc-prose h2 { margin-top: var(--space-5); font: 500 24px/30px var(--font-serif); letter-spacing: -.01em; text-wrap: balance; }
+.bc-prose h3 { margin-top: var(--space-3); font: 500 20px/26px var(--font-serif); letter-spacing: -.01em; text-wrap: balance; }
+.bc-prose > :first-child { margin-top: 0; }
+.bc-prose a { color: var(--link); text-decoration: underline; text-underline-offset: .2em; text-decoration-thickness: 1px; }
+.bc-prose a:hover { text-decoration-thickness: 2px; }
+.bc-prose a:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; border-radius: var(--radius-sm); }
+.bc-prose strong { font-weight: 600; }
+.bc-prose code { font-family: var(--font-mono); font-size: 14px; }
+.bc-prose ul, .bc-prose ol { display: grid; gap: var(--space-2); padding: 0; }
+.bc-prose ul { list-style: none; }
+.bc-prose ul > li { position: relative; padding-left: var(--space-5); }
+.bc-prose ul > li::before { content: ""; position: absolute; left: 0; top: .62em; width: 6px; height: 6px; background: var(--link); }
+.bc-prose ol { padding-left: var(--space-5); }
+.bc-prose ol > li::marker { color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+
+/* Media: a film or a still in a hairline frame, with its caption. */
+.bc-media { display: grid; gap: var(--space-3); align-content: start; margin: 0; }
+.bc-media__frame { position: relative; overflow: hidden; aspect-ratio: var(--ratio, 16 / 9); border: var(--hairline) solid var(--line); border-radius: var(--radius-lg); background: var(--surface-raised); }
+.bc-media--portrait { --ratio: 1; }
+.bc-media__frame img, .bc-media__frame video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.bc-media__caption { max-width: var(--measure); font: 400 13px/18px var(--font-sans); color: var(--ink-muted); }
+
+/* Steps: a short sequence whose order matters. */
+.bc-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(max(220px, calc((100% - 2 * var(--space-5)) / 3)), 1fr)); gap: var(--space-5); margin: 0; padding: 0; list-style: none; }
+.bc-step { display: grid; gap: var(--space-2); align-content: start; padding-top: var(--space-3); border-top: var(--hairline) solid var(--line); }
+.bc-step__n { margin: 0; font: 600 12px/16px var(--font-sans); letter-spacing: .16em; text-transform: uppercase; color: var(--link); }
+.bc-step__title { margin: 0; font: 500 20px/26px var(--font-serif); letter-spacing: -.01em; text-wrap: balance; color: var(--ink); }
+.bc-step__text { margin: 0; font: 400 15px/22px var(--font-sans); color: var(--ink-muted); }
+
+/* ---------- Navigation ---------- */
+
+.bc-siteheader { display: flex; align-items: center; justify-content: space-between; gap: var(--space-5); padding: var(--space-4) var(--gutter); border-bottom: var(--hairline) solid var(--line); background: var(--surface); }
+.bc-siteheader__nav { display: flex; gap: var(--space-5); font: 500 15px/20px var(--font-sans); }
+.bc-siteheader__nav a { padding-block: var(--space-1); color: var(--ink-muted); text-decoration: none; }
+.bc-siteheader__nav a:hover, .bc-siteheader__nav a[aria-current] { color: var(--ink); }
+.bc-siteheader__nav a[aria-current] { box-shadow: 0 2px 0 var(--link); }
+.bc-siteheader__nav a:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
+.bc-siteheader__end { display: flex; align-items: center; gap: var(--space-4); }
+
+/* The language switch: the current language is text, the other a link to the same page. */
+.bc-lang { display: inline-flex; align-items: center; gap: var(--space-2); font: 500 13px/18px var(--font-sans); color: var(--ink-muted); }
+.bc-lang a, .bc-lang [aria-current] { padding-block: var(--space-1); color: var(--ink-muted); text-decoration: none; }
+.bc-lang a:hover, .bc-lang [aria-current] { color: var(--ink); }
+.bc-lang [aria-current] { box-shadow: 0 2px 0 var(--link); }
+.bc-lang a:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
+
+/* The phone menu: an icon button that opens a sheet from the top. It uses the popover attribute, so it needs no script. */
+.bc-menu-btn { display: inline-flex; flex: none; align-items: center; justify-content: center; width: var(--control-sm); height: var(--control-sm); padding: 0; border: var(--hairline) solid var(--line-strong); border-radius: var(--radius-md); background: none; color: var(--ink); cursor: pointer; }
+.bc-menu-btn:hover { background: var(--surface-tint); }
+.bc-menu-btn:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
+.bc-menu-btn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
+.bc-menu { position: fixed; inset: 0 0 auto; width: 100%; max-width: none; max-height: 100dvh; margin: 0; padding: 0 0 var(--space-5); overflow-y: auto; border: 0; border-bottom: var(--hairline) solid var(--line); background: var(--surface-raised); color: var(--ink); box-shadow: var(--shadow-overlay); }
+.bc-menu__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--space-4) var(--gutter); border-bottom: var(--hairline) solid var(--line); }
+.bc-menu__list { display: grid; margin: 0; padding: var(--space-2) var(--gutter) 0; list-style: none; }
+.bc-menu__list a { display: block; padding-block: var(--space-3); border-bottom: var(--hairline) solid var(--line); font: 400 17px/26px var(--font-sans); color: var(--ink); text-decoration: none; }
+.bc-menu__list a[aria-current] { font-weight: 600; }
+.bc-menu__list a:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
+.bc-menu__foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--space-5) var(--gutter) 0; }
+
+/* The skip link: the first thing in the page, shown only when it has keyboard focus. */
+.bc-skiplink { position: absolute; left: var(--space-3); top: var(--space-3); z-index: 100; padding: var(--space-2) var(--space-4); border-radius: var(--radius-md); background: var(--surface-raised); color: var(--ink); font: 500 15px/20px var(--font-sans); box-shadow: var(--shadow-overlay); }
+.bc-skiplink:not(:focus) { width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.bc-skiplink:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
+
+/* The site footer: the full logo and what the firm does, the links, then the base line. */
+.bc-sitefooter { border-top: var(--hairline) solid var(--line); background: var(--surface); color: var(--ink); }
+.bc-sitefooter__in { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-6) var(--space-7); max-width: var(--container); margin: 0 auto; padding: var(--space-8) var(--gutter) var(--space-6); }
+.bc-sitefooter__brand { display: grid; flex: 1 1 280px; gap: var(--space-5); align-content: start; justify-items: start; }
+.bc-sitefooter__line { margin: 0; max-width: 34em; font: 400 15px/22px var(--font-sans); color: var(--ink-muted); }
+.bc-sitefooter__nav { display: grid; flex: 0 1 auto; gap: var(--space-2); align-content: start; font: 500 15px/20px var(--font-sans); }
+.bc-sitefooter__nav a { color: var(--ink-muted); text-decoration: none; }
+.bc-sitefooter__nav a:hover, .bc-sitefooter__nav a[aria-current] { color: var(--ink); }
+.bc-sitefooter__base { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-5); padding-top: var(--space-5); border-top: var(--hairline) solid var(--line); font: 400 13px/18px var(--font-sans); color: var(--ink-muted); }
+.bc-sitefooter__base > a { color: inherit; text-decoration: underline; text-underline-offset: .2em; text-decoration-thickness: 1px; }
+.bc-sitefooter__base .bc-lang { margin-left: auto; }
+.bc-sitefooter a:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
+
+.bc-appbar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--space-3) var(--space-5); border-bottom: var(--hairline) solid var(--line); background: var(--surface-raised); }
+.bc-appbar__context { font: 400 13px/18px var(--font-sans); color: var(--ink-muted); }
+
+.bc-tabs { display: flex; gap: var(--space-5); border-bottom: var(--hairline) solid var(--line); }
+.bc-tab { margin: 0 0 -1px; padding: var(--space-3) 0; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--ink-muted); font: 500 15px/20px var(--font-sans); letter-spacing: .01em; cursor: pointer; }
+.bc-tab:hover { color: var(--ink); }
+.bc-tab[aria-selected="true"] { border-bottom-color: var(--link); color: var(--ink); }
+.bc-tab:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: 2px; }
+
+/* ---------- Icons ----------
+   Lucide line icons, placed from the sprite (dist/icons.svg): <svg class="bc-icon" aria-hidden="true"><use href="#bc-icon-name"/></svg>.
+   Never filled; a 1.5 stroke at 24 px with round caps and joins; currentColor. 20 px in controls (the default),
+   16 px beside small text, 24 px on its own. The stroke is set here, not in the files, and scales with the icon. */
+.bc-icon { --icon-size: calc(var(--space-1) * 5); display: inline-block; flex: none; width: var(--icon-size); height: var(--icon-size); vertical-align: -.125em;
+  fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.bc-icon--sm, .bc-btn--sm .bc-icon { --icon-size: calc(var(--space-1) * 4); }
+.bc-icon--lg { --icon-size: calc(var(--space-1) * 6); }
+.bc-icon--muted { color: var(--ink-muted); }
+.bc-icon--link { color: var(--link); }
+:is(.bc-on-bordeaux, .bc-slide--cover, .bc-slide--section) :is(.bc-icon--muted, .bc-icon--link) { color: inherit; }
+/* An icon beside its label, outside a button. The pair sits on the baseline of the text around it. */
+.bc-iconlabel { display: inline-flex; align-items: baseline; gap: var(--space-1); }
+.bc-iconlabel > .bc-icon { align-self: center; }
+/* In a slide sizes are in cqw: beside slide text, beside a slide label, on its own. */
+.bc-slide .bc-icon { --icon-size: 2.5cqw; }
+.bc-slide .bc-icon--sm { --icon-size: 1.67cqw; }
+.bc-slide .bc-icon--lg { --icon-size: 3.33cqw; }
+.bc-slide .bc-iconlabel { gap: .6cqw; }
+
+/* ---------- Slides ----------
+   A 16:9 slide. Sizes are in cqw, so one slide looks the same at any width: 1cqw is 19.2px on a 1920px slide. */
+.bc-slide { container-type: inline-size; aspect-ratio: 16 / 9; display: flex; overflow: hidden; background: var(--surface); color: var(--ink); font-family: var(--font-sans); }
+.bc-slide__in { flex: 1; display: flex; flex-direction: column; justify-content: space-between; min-width: 0; padding: 5.5cqw 6cqw; }
+.bc-slide--cover, .bc-slide--section { background: var(--bordeaux); color: var(--on-bordeaux); }
+.bc-slide .bc-logo { --logo-h: 3.2cqw; align-self: flex-start; }
+.bc-slide .bc-logo--logo { --logo-h: 6.6cqw; }
+.bc-slide--cover .bc-logo, .bc-slide--section .bc-logo { --logo-word: var(--on-bordeaux); --logo-point: var(--rose); --logo-desc: var(--on-bordeaux); }
+.bc-slide__title { margin: 0; font: 500 7.9cqw/1.05 var(--font-serif); letter-spacing: -.02em; text-wrap: balance; }
+.bc-slide__headline { margin: 0; max-width: 21em; font: 500 4.375cqw/1.1 var(--font-serif); letter-spacing: -.02em; text-wrap: balance; }
+.bc-slide__body { margin: 0; font: 400 2.5cqw/1.33 var(--font-sans); }
+.bc-slide__eyebrow { margin: 0; font: 600 1.67cqw/1.25 var(--font-sans); letter-spacing: .16em; text-transform: uppercase; color: var(--link); }
+.bc-slide--cover .bc-slide__eyebrow, .bc-slide--section .bc-slide__eyebrow { color: var(--on-bordeaux); }
+.bc-slide__foot { display: flex; justify-content: space-between; gap: 2cqw; font: 600 1.46cqw/1.3 var(--font-sans); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-muted); }
+.bc-slide--cover .bc-slide__foot, .bc-slide--section .bc-slide__foot { padding-top: 1.8cqw; border-top: var(--hairline) solid var(--on-bordeaux); color: var(--on-bordeaux); }
+.bc-slide__stack { display: grid; gap: 1.6cqw; justify-items: start; }
+.bc-slide__figures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3cqw; }
+.bc-slide__figure { display: grid; gap: .9cqw; align-content: start; padding-top: 2.2cqw; border-top: var(--hairline) solid var(--line); }
+.bc-slide__figure:first-child { border-top-color: var(--link); }
+.bc-slide__figure b { font: 500 8.96cqw/.95 var(--font-serif); letter-spacing: -.02em; font-variant-numeric: tabular-nums lining-nums; }
+.bc-slide__figure:first-child b { color: var(--link); }
+.bc-slide__figure b small { margin-left: .35em; font: 500 1.9cqw/1 var(--font-sans); letter-spacing: 0; color: var(--ink-muted); }
+.bc-slide__figure span { font: 400 2.08cqw/1.3 var(--font-sans); color: var(--ink-muted); }
+.bc-slide__quote { margin: 0; max-width: 18em; font: italic 400 4.4cqw/1.2 var(--font-serif); text-wrap: balance; }
+.bc-slide .bc-points { gap: 1.4cqw; font: 400 2.5cqw/1.33 var(--font-sans); }
+.bc-slide .bc-points li { padding-left: 3cqw; }
+.bc-slide .bc-points li::before { top: .52em; width: .9cqw; height: .9cqw; }
+.bc-slide .bc-endmark { width: 1.3cqw; height: 1.3cqw; }
+.bc-slide .bc-bars { gap: 1.6cqw; font: 400 1.9cqw/1.3 var(--font-sans); }
+.bc-slide .bc-bars__row { grid-template-columns: minmax(0, 9em) minmax(0, 1fr); gap: 2cqw; }
+.bc-slide .bc-bars__group { gap: .4cqw; }
+.bc-slide .bc-bar { gap: 1cqw; }
+.bc-slide .bc-bar i { height: 1.5cqw; }
+.bc-slide .bc-bars__key { gap: 1cqw 2.4cqw; }
+.bc-slide .bc-bars__key i { width: 1.8cqw; height: 1.5cqw; }
+.bc-slide--cover .bc-endmark, .bc-slide--section .bc-endmark { background: var(--rose); }
+
+/* The slide layouts. A light content slide has three parts: the head hangs from the top margin, the main area
+   takes the rest, the footer sits on the bottom margin. The headline is therefore in the same place on every slide. */
+.bc-slide__head { display: grid; gap: 1.4cqw; justify-items: start; }
+.bc-slide__main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 2.2cqw; padding-block: 3cqw 2.6cqw; }
+.bc-slide__main--center { align-content: center; }
+.bc-slide__main--spread { align-content: space-between; }
+.bc-slide__main--fill { grid-template-rows: minmax(0, 1fr); align-content: stretch; }
+
+/* Text inside the main area: a serif title for a block, text at the caption size, and a small label in capitals. */
+.bc-slide__sub { margin: 0; font: 500 2.5cqw/1.17 var(--font-serif); letter-spacing: -.01em; text-wrap: balance; }
+.bc-slide__text { margin: 0; font: 400 2.08cqw/1.3 var(--font-sans); }
+.bc-slide__label { margin: 0; font: 600 1.46cqw/1.3 var(--font-sans); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-muted); }
+.bc-slide__muted { color: var(--ink-muted); }
+.bc-slide .bc-points--sm { gap: 1cqw; font: 400 2.08cqw/1.3 var(--font-sans); }
+.bc-slide .bc-points--sm li { padding-left: 2.3cqw; }
+.bc-slide .bc-points--sm li::before { top: .5em; width: .72cqw; height: .72cqw; }
+/* What is left out: hollow squares and muted text. */
+.bc-slide .bc-points--out li { color: var(--ink-muted); }
+.bc-slide .bc-points--out li::before { background: none; box-shadow: inset 0 0 0 .14cqw var(--line-strong); }
+
+/* Columns, blocks and panels */
+.bc-slide__cols { display: grid; grid-template-columns: repeat(var(--n, 2), minmax(0, 1fr)); gap: 3cqw; min-height: 0; }
+.bc-slide__col { display: flex; flex-direction: column; gap: 1.5cqw; min-width: 0; }
+.bc-slide__col--pad { padding-top: 2.2cqw; }
+.bc-slide__block { display: grid; gap: 1cqw; align-content: start; min-width: 0; padding-top: 1.8cqw; border-top: var(--hairline) solid var(--line-strong); }
+.bc-slide__block > p { margin: 0; }
+.bc-slide__panel, .bc-slide__box { display: flex; flex-direction: column; gap: 1.5cqw; min-width: 0; padding: 2.2cqw 2.4cqw; border-radius: .31cqw; }
+.bc-slide__panel { background: var(--surface-tint); }
+.bc-slide__box { background: var(--surface-raised); box-shadow: inset 0 0 0 var(--hairline) var(--line); }
+.bc-slide__panel--end > :last-child, .bc-slide__box--end > :last-child { margin-top: auto; }
+.bc-slide__panel--center { justify-content: center; }
+.bc-slide__cols--ruled > :nth-child(2) { padding-left: 3cqw; border-left: var(--hairline) solid var(--line); }
+.bc-slide__cols--arrow { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 1.6cqw; }
+/* An arrow drawn with hairlines, so it never depends on a font having the glyph. */
+.bc-slide__arrow { position: relative; flex: none; align-self: center; width: 2.6cqw; height: 1cqw; color: var(--ink-muted); }
+.bc-slide__arrow::before { content: ""; position: absolute; left: 0; right: .12cqw; top: calc(50% - .07cqw); border-top: .14cqw solid currentColor; }
+.bc-slide__arrow::after { content: ""; position: absolute; right: .12cqw; top: 50%; width: .62cqw; height: .62cqw; border-top: .14cqw solid currentColor; border-right: .14cqw solid currentColor;
+  transform: translateY(-50%) rotate(45deg); }
+.bc-slide__cols--picture, .bc-slide__cols--case, .bc-slide__cols--exercise { grid-template-columns: minmax(0, 13fr) minmax(0, 8fr); }
+.bc-slide__cols--matrix { grid-template-columns: minmax(0, 13fr) minmax(0, 7fr); }
+.bc-slide__cols--price { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 4cqw; align-items: start; }
+.bc-slide__cols--profile { grid-template-columns: 21cqw minmax(0, 1fr); }
+.bc-slide__cols--browser { grid-template-columns: minmax(0, 8fr) minmax(0, 13fr); }
+.bc-slide__cols--phone { grid-template-columns: minmax(0, 14fr) minmax(0, 7fr); }
+
+/* A number inside a panel: at the headline size, with its unit and one line under it. */
+.bc-slide__stat { display: grid; gap: .5cqw; }
+.bc-slide__stat b { font: 500 4.375cqw/1 var(--font-serif); letter-spacing: -.02em; font-variant-numeric: tabular-nums lining-nums; }
+.bc-slide__stat b small { margin-left: .3em; font: 400 1.67cqw/1 var(--font-sans); letter-spacing: 0; color: var(--ink-muted); }
+.bc-slide__stat span { font: 400 1.67cqw/1.25 var(--font-sans); color: var(--ink-muted); }
+.bc-slide__panel .bc-slide__stat b { color: var(--link); }
+.bc-slide__panel .bc-slide__stat + .bc-slide__stat { padding-top: 1.5cqw; border-top: var(--hairline) solid var(--line-strong); }
+
+/* Rows: a label and its sentence, between hairlines. */
+.bc-slide__rows { display: grid; align-content: start; margin: 0; }
+.bc-slide__row { display: grid; grid-template-columns: var(--label, 24cqw) minmax(0, 1fr); gap: 3cqw; align-items: baseline; padding: 1.5cqw 0; border-top: var(--hairline) solid var(--line); }
+.bc-slide__row:first-child { border-top-color: var(--line-strong); }
+.bc-slide__row > dd { margin: 0; }
+
+/* Tables: hairlines only, numbers to the right, the first column as the row's name. */
+.bc-slide__table { width: 100%; border-collapse: collapse; font: 400 2.08cqw/1.3 var(--font-sans); color: var(--ink); }
+.bc-slide__table th, .bc-slide__table td { padding: .8cqw 2.4cqw .8cqw 0; border-bottom: var(--hairline) solid var(--line); text-align: left; vertical-align: top; font-weight: 400; }
+.bc-slide__table thead th { padding-top: 0; padding-bottom: .9cqw; border-bottom-color: var(--line-strong); vertical-align: bottom;
+  font: 600 1.46cqw/1.3 var(--font-sans); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-muted); }
+.bc-slide__table tbody th { font-weight: 600; }
+.bc-slide__table tr > :last-child { padding-right: 0; }
+.bc-slide__table .bc-num { text-align: right; font-variant-numeric: tabular-nums lining-nums; white-space: nowrap; }
+.bc-slide__table .is-total > * { border-top: var(--hairline) solid var(--ink); border-bottom: 0; font-weight: 600; }
+.bc-slide__table small { display: block; margin-top: .25cqw; font: inherit; font-weight: 400; color: var(--ink-muted); }
+/* Rows that open with a square point, for actions; or with an empty box, for decisions still to take. */
+.bc-slide__table--points tbody th { position: relative; padding-left: 2.3cqw; font-weight: 400; }
+.bc-slide__table--points tbody th::before { content: ""; position: absolute; left: 0; top: calc(.8cqw + .5em); width: .72cqw; height: .72cqw; background: var(--link); }
+.bc-slide__table--boxes tbody th { padding-left: 2.8cqw; font-weight: 600; }
+.bc-slide__table--boxes tbody th::before { top: calc(.8cqw + .28em); width: 1.25cqw; height: 1.25cqw; background: none; box-shadow: inset 0 0 0 .16cqw var(--ink); }
+.bc-slide__table--risks td { white-space: nowrap; }
+.bc-slide__table--bare tr:first-child > * { border-top: var(--hairline) solid var(--line-strong); }
+
+/* Status inside a slide: the same four shapes as everywhere else. */
+.bc-slide .bc-status { gap: .7cqw; min-height: 0; padding: .3cqw .9cqw; border-radius: .31cqw; font: 500 1.67cqw/1.25 var(--font-sans); }
+.bc-slide .bc-status::before { width: .85cqw; height: .85cqw; box-shadow: inset 0 0 0 .18cqw var(--a-ink); }
+.bc-slide__states { display: grid; gap: .9cqw; margin: 0; padding: 0; list-style: none; font: 400 2.08cqw/1.3 var(--font-sans); }
+.bc-slide__states li { position: relative; padding-left: 2.3cqw; --a-ink: var(--info); }
+.bc-slide__states li::before { content: ""; position: absolute; left: 0; top: .42em; width: .95cqw; height: .95cqw; border-radius: 50%; box-shadow: inset 0 0 0 .2cqw var(--a-ink); }
+.bc-slide__states .is-done { --a-ink: var(--success); }
+.bc-slide__states .is-done::before { background: var(--a-ink); }
+.bc-slide__states .is-risk { --a-ink: var(--warning); }
+.bc-slide__states .is-risk::before { border-radius: 0; background: var(--a-ink); transform: rotate(45deg) scale(.85); }
+.bc-slide__states .is-blocked { --a-ink: var(--danger); }
+.bc-slide__states .is-blocked::before { border-radius: 0; background: var(--a-ink); }
+.bc-slide__states .is-planned { --a-ink: var(--line-strong); color: var(--ink-muted); }
+.bc-slide__states--key { display: flex; flex-wrap: wrap; gap: .6cqw 2.6cqw; font: 600 1.46cqw/1.3 var(--font-sans); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-muted); }
+.bc-slide__states--key li { padding-left: 1.7cqw; }
+.bc-slide__states--key li::before { top: .22em; width: .85cqw; height: .85cqw; }
+
+/* Agenda: numbered parts, the current one marked. */
+.bc-slide__agenda { display: grid; margin: 0; padding: 0; list-style: none; counter-reset: part; }
+.bc-slide__agenda li { counter-increment: part; display: grid; grid-template-columns: 5.2cqw minmax(0, 1fr) auto; gap: 0 1.6cqw; align-items: baseline; padding: .95cqw 0;
+  border-top: var(--hairline) solid var(--line); font: 400 2.5cqw/1.33 var(--font-sans); }
+.bc-slide__agenda li:first-child { border-top-color: var(--line-strong); }
+.bc-slide__agenda li::before { content: counter(part, decimal-leading-zero); font: 500 2.5cqw/1.33 var(--font-serif); font-variant-numeric: tabular-nums lining-nums; color: var(--ink-muted); }
+.bc-slide__agenda li > span:last-child:not(:first-child) { font: 400 2.08cqw/1.3 var(--font-sans); color: var(--ink-muted); }
+.bc-slide__agenda li[aria-current] { font-weight: 600; }
+.bc-slide__agenda li[aria-current]::before { color: var(--link); }
+
+/* Options: cards of the same shape, the recommended one on the tint under a bordeaux rule. */
+.bc-slide__option { position: relative; display: flex; flex-direction: column; gap: 1.2cqw; min-width: 0; padding: 2cqw 2.2cqw 1.8cqw; border-radius: .31cqw; background: var(--surface-raised); box-shadow: inset 0 0 0 var(--hairline) var(--line); }
+.bc-slide__option .bc-points--sm { gap: .7cqw; }
+.bc-slide__option.is-pick { border-top-left-radius: 0; background: var(--surface-tint); box-shadow: inset 0 .28cqw 0 var(--bordeaux); }
+.bc-slide__tab { position: absolute; left: 0; bottom: 100%; margin: 0; padding: .35cqw 1cqw; border-radius: .31cqw .31cqw 0 0; background: var(--bordeaux); color: var(--on-bordeaux);
+  font: 600 1.46cqw/1.3 var(--font-sans); letter-spacing: .14em; text-transform: uppercase; }
+.bc-slide__amount { margin-top: auto; padding-top: 1.3cqw; border-top: var(--hairline) solid var(--line); font-variant-numeric: lining-nums; }
+.bc-slide__option.is-pick .bc-slide__amount { border-top-color: var(--line-strong); }
+.bc-slide__amount small { margin-left: .5em; font: 400 1.67cqw/1 var(--font-sans); letter-spacing: 0; color: var(--ink-muted); }
+
+/* The two-by-two: numbered squares on two axes, named in the list beside it. */
+.bc-slide__matrix { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; gap: .9cqw 1cqw; min-height: 0; }
+.bc-slide__axis { grid-column: 2; display: flex; align-items: center; gap: .9cqw; font: 600 1.46cqw/1.3 var(--font-sans); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-muted); }
+.bc-slide__axis .bc-slide__arrow { width: 2.2cqw; }
+.bc-slide__axis--y .bc-slide__arrow { width: 1cqw; height: 2.2cqw; }
+.bc-slide__axis--y .bc-slide__arrow::before { left: calc(50% - .07cqw); right: auto; top: 0; bottom: .12cqw; border-top: 0; border-left: .14cqw solid currentColor; }
+.bc-slide__axis--y .bc-slide__arrow::after { right: auto; left: 50%; top: auto; bottom: .12cqw; transform: translateX(-50%) rotate(135deg); }
+.bc-slide__axis--y { grid-column: 1; grid-row: 1; writing-mode: vertical-rl; transform: rotate(180deg); }
+.bc-slide__plot { position: relative; grid-column: 2; grid-row: 1; min-height: 0; border-radius: .31cqw; box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
+  background: linear-gradient(var(--line), var(--line)) 50% 0 / var(--hairline) 100% no-repeat, linear-gradient(var(--line), var(--line)) 0 50% / 100% var(--hairline) no-repeat; }
+.bc-slide__plot b, .bc-slide__legend li::before { display: grid; place-items: center; width: 2.7cqw; height: 2.7cqw; background: var(--surface); box-shadow: inset 0 0 0 .14cqw var(--ink); color: var(--ink);
+  font: 600 1.46cqw/1 var(--font-sans); font-variant-numeric: lining-nums; }
+.bc-slide__plot b { position: absolute; left: var(--x); bottom: var(--y); margin: 0 0 -1.35cqw -1.35cqw; }
+.bc-slide__plot b.is-lead, .bc-slide__legend li.is-lead::before { background: var(--bordeaux); box-shadow: none; color: var(--on-bordeaux); }
+.bc-slide__legend { display: grid; gap: 1cqw; align-content: start; margin: 0; padding: 0; list-style: none; counter-reset: mark; font: 400 2.08cqw/1.3 var(--font-sans); }
+.bc-slide__legend li { counter-increment: mark; display: grid; grid-template-columns: 2.7cqw minmax(0, 1fr); gap: 1.2cqw; align-items: center; }
+.bc-slide__legend li::before { content: counter(mark); }
+.bc-slide__legend li.is-lead { font-weight: 600; }
+
+/* Phases: one strip cut into segments, each with its duration, its name and what it produces. */
+.bc-slide__phases { display: grid; grid-template-columns: repeat(var(--n, 4), minmax(0, 1fr)); gap: .5cqw; margin: 0; padding: 0; list-style: none; }
+.bc-slide__phase { display: grid; gap: 1cqw; align-content: start; min-width: 0; padding-right: 1.8cqw; }
+.bc-slide__phase::before { content: ""; height: 1cqw; margin: 0 -1.8cqw .9cqw 0; background: var(--tone, var(--chart-3)); }
+.bc-slide__phase:nth-child(n+4)::before { box-shadow: inset 0 0 0 var(--hairline) var(--line-strong); }
+
+/* Timeline: dated stops on one line. Hollow is to come, filled is done, bordeaux is now. */
+.bc-slide__timeline { position: relative; display: grid; grid-template-columns: repeat(var(--n, 4), minmax(0, 1fr)); gap: 2.4cqw; margin: 0; padding: 0; list-style: none; }
+.bc-slide__timeline::before { content: ""; position: absolute; left: 0; right: 0; top: 3.55cqw; border-top: var(--hairline) solid var(--line-strong); }
+.bc-slide__stop { position: relative; display: grid; gap: .9cqw; align-content: start; min-width: 0; padding-top: 5.7cqw; }
+.bc-slide__stop > .bc-slide__label { position: absolute; left: 0; top: 0; }
+.bc-slide__stop::before { content: ""; position: absolute; left: 0; top: 2.9cqw; width: 1.3cqw; height: 1.3cqw; background: var(--surface); box-shadow: inset 0 0 0 .18cqw var(--ink); }
+.bc-slide__stop.is-done::before { background: var(--ink); }
+.bc-slide__stop.is-now::before { background: var(--link); box-shadow: none; }
+.bc-slide__stop.is-now > .bc-slide__label { color: var(--link); }
+
+/* Plan: lines of work across weeks or months. The line in focus is bordeaux, finished work is pale, a diamond is a milestone. */
+.bc-slide__plan { position: relative; display: grid; padding-bottom: 2.6cqw; --label: 22cqw; }
+.bc-slide__plan-axis, .bc-slide__plan-row { display: grid; grid-template-columns: var(--label) minmax(0, 1fr); }
+.bc-slide__plan-axis > div { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); padding-bottom: .8cqw; border-bottom: var(--hairline) solid var(--line-strong);
+  font: 600 1.46cqw/1.3 var(--font-sans); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-muted); }
+.bc-slide__plan-axis span { padding-left: .6cqw; }
+.bc-slide__plan-row { border-bottom: var(--hairline) solid var(--line); }
+.bc-slide__plan-row > span { padding: 1.05cqw 2cqw 1.05cqw 0; font: 400 2.08cqw/1.3 var(--font-sans); }
+.bc-slide__plan-track { position: relative; background: repeating-linear-gradient(to right, var(--line) 0 var(--hairline), transparent var(--hairline) calc(100% / var(--n))); }
+.bc-slide__plan-track i { position: absolute; left: var(--from); width: calc(var(--to) - var(--from)); top: 50%; height: 1.5cqw; margin-top: -.75cqw; border-radius: 1px; background: var(--chart-3); }
+.bc-slide__plan-track i.is-lead { background: var(--chart-1); }
+.bc-slide__plan-track i.is-done { background: var(--chart-4); box-shadow: inset 0 0 0 var(--hairline) var(--line-strong); }
+.bc-slide__plan-track b { position: absolute; left: var(--at); top: 50%; width: 1.25cqw; height: 1.25cqw; margin: -.625cqw 0 0 -.625cqw; background: var(--ink); transform: rotate(45deg); }
+.bc-slide__plan-today { position: absolute; top: 2.7cqw; bottom: 2.6cqw; left: calc(var(--label) + (100% - var(--label)) * var(--at)); border-left: .14cqw solid var(--link); }
+.bc-slide__plan-today span { position: absolute; top: 100%; left: 0; padding-top: .5cqw; transform: translateX(-50%); white-space: nowrap;
+  font: 600 1.46cqw/1.3 var(--font-sans); letter-spacing: .14em; text-transform: uppercase; color: var(--link); }
+
+/* Numbered rows: a bordeaux square carries the number. The plain version sets it as a serif numeral. */
+.bc-slide__numbered { display: grid; align-content: start; margin: 0; padding: 0; list-style: none; counter-reset: row; }
+.bc-slide__numbered > li { counter-increment: row; display: grid; grid-template-columns: 3.4cqw minmax(0, 1fr); gap: .4cqw 2cqw; padding: 1.4cqw 0; border-top: var(--hairline) solid var(--line); }
+.bc-slide__numbered > li:first-child { border-top-color: var(--line-strong); }
+.bc-slide__numbered > li::before { content: counter(row); grid-row: span 2; display: grid; place-items: center; width: 3.4cqw; height: 3.4cqw; background: var(--bordeaux); color: var(--on-bordeaux);
+  font: 500 2.08cqw/1 var(--font-serif); font-variant-numeric: lining-nums; }
+.bc-slide__numbered > li > * { grid-column: 2; }
+.bc-slide__numbered--plain > li { grid-template-columns: 2.4cqw minmax(0, 1fr); padding: 1.05cqw 0; }
+.bc-slide__numbered--plain > li::before { grid-row: auto; place-items: start; width: auto; height: auto; background: none; color: var(--link); font: 500 2.08cqw/1.3 var(--font-serif); }
+
+/* Pictures: a frame for a file, or the grey slot that marks where one goes. */
+.bc-slide__frame { position: relative; overflow: hidden; min-height: 0; border-radius: .31cqw; background: var(--line); }
+.bc-slide__frame img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.bc-slide__frame[data-slot]::after { content: attr(data-slot); position: absolute; inset: 0; display: grid; place-items: center;
+  font: 600 1.46cqw/1.3 var(--font-sans); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-muted); }
+.bc-slide__device { display: grid; min-height: 0; }
+.bc-slide__device--browser { grid-template-rows: 2.4cqw minmax(0, 1fr); overflow: hidden; border-radius: .5cqw; background: var(--surface-raised); box-shadow: inset 0 0 0 var(--hairline) var(--line-strong); }
+.bc-slide__device--browser::before { content: ""; align-self: center; margin-left: 1.2cqw; width: .7cqw; height: .7cqw; border-radius: 50%; background: var(--line-strong);
+  box-shadow: 1.2cqw 0 0 var(--line-strong), 2.4cqw 0 0 var(--line-strong); }
+.bc-slide__device--browser .bc-slide__frame { margin: 0 var(--hairline) var(--hairline); border-radius: 0; }
+.bc-slide__device--phone { justify-self: center; width: 13.4cqw; padding: .7cqw; border-radius: 2.4cqw; background: var(--ink); }
+.bc-slide__device--phone .bc-slide__frame { border-radius: 1.8cqw; }
+
+/* The cover with a client: “Prepared for” and a white plate that holds the client's logo. */
+.bc-slide__top { display: flex; align-items: flex-start; justify-content: space-between; gap: 3cqw; }
+.bc-slide__client { display: grid; gap: .9cqw; justify-items: end; }
+.bc-slide__plate { display: grid; place-items: center; min-width: 13cqw; height: 6.6cqw; padding: 1.2cqw 1.8cqw; border-radius: .31cqw; background: var(--surface-raised); color: var(--ink);
+  font: 600 2.08cqw/1 var(--font-sans); }
+.bc-slide__plate img { display: block; max-width: 18cqw; max-height: 4.2cqw; }   /* the plate's height less its padding: a percentage does not resolve in a grid */
+
+/* A question to the room. Its question mark takes the brand colour, as the full stop does elsewhere. */
+.bc-slide__question { margin: 0; max-width: 11em; font: 500 7.9cqw/1.05 var(--font-serif); letter-spacing: -.02em; text-wrap: balance; }
+.bc-slide__question span { color: var(--link); }
+
+/* ---------- Phones ---------- */
+
+/* Below breakpoint-md (768px), headlines step down one level (03-typography.md): display takes the h1 size, h1 the h2 size. Text sizes stay. */
+@media (max-width: 767px) {
+  .display { font-size: 40px; line-height: 46px; letter-spacing: -0.02em; }
+  .h1 { font-size: 30px; line-height: 36px; letter-spacing: -0.015em; }
+}
+
+</style>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><symbol id="bc-logo" viewBox="35 -729 3668.25 1313.8"><path style="fill:var(--logo-word)" d="M332 0L35 0L35-58L125-63Q125-83 125-102L125-102Q125-153 125-204L125-204L125-460Q125-511 125-562L125-562Q125-581 125-601L125-601L35-606L35-664L347-664Q426-664 481.50-645Q537-626 565.50-590.50Q594-555 594-506L594-506Q594-460 569.50-427Q545-394 498.50-375Q452-356 384-352L384-352L384-346Q464-343 519-324.50Q574-306 602.50-272Q631-238 631-187L631-187Q631-148 613.50-114Q596-80 560-54Q524-28 467.50-14Q411 0 332 0L332 0ZM319-316L261-316L261-206Q261-154 261-103L261-103Q261-81 262-59L262-59L318-59Q406-59 448.50-92Q491-125 491-187L491-187Q491-251 449.50-283.50Q408-316 319-316L319-316ZM322-605L262-605Q261-584 261-563L261-563Q261-511 261-460L261-460L261-373L313-373Q363-373 395.50-386.50Q428-400 444-426.50Q460-453 460-492L460-492Q460-532 444.50-556.50Q429-581 398.50-593Q368-605 322-605L322-605Z M954 14L954 14Q885 14 827-16Q769-46 734.50-104.50Q700-163 700-246L700-246Q700-330 735-388.50Q770-447 828-477.50Q886-508 954-508L954-508Q1021-508 1079-478Q1137-448 1172.50-390Q1208-332 1208-249L1208-249Q1208-166 1173-107Q1138-48 1080.50-17Q1023 14 954 14ZM954-43L954-43Q992-43 1018.50-64.50Q1045-86 1059.50-131Q1074-176 1074-246L1074-246Q1074-316 1059.50-361.50Q1045-407 1018.50-429Q992-451 954-451L954-451Q915-451 888.50-429.50Q862-408 848-363Q834-318 834-248L834-248Q834-177 848-132Q862-87 888.50-65Q915-43 954-43Z M1564 0L1275 0L1275-53L1345-60Q1345-63 1345-67L1345-67Q1346-104 1346-143Q1346-182 1346-215L1346-215L1346-269Q1346-294 1346-314.50Q1346-335 1345.50-354.50Q1345-374 1345-394L1345-394L1269-399L1269-447L1424-502L1454-497L1465-364L1472-363L1472-360L1477-360Q1492-407 1513.50-439.50Q1535-472 1561-489Q1587-506 1619-506L1619-506Q1651-506 1672.50-489Q1694-472 1701-446L1701-446Q1699-412 1680.50-389Q1662-366 1629-366L1629-366Q1606-366 1588.50-376Q1571-386 1557-403L1557-403L1553-406Q1529-389 1510-365L1510-365Q1487-338 1472-306L1472-306L1472-215Q1472-182 1472-143Q1472-104 1473-67L1473-67Q1473-64 1473-61L1473-61L1564-53L1564 0Z M1931 14L1931 14Q1873 14 1826.50-16.50Q1780-47 1754-105Q1728-163 1728-244L1728-244Q1728-327 1756-386Q1784-445 1832-476.50Q1880-508 1939-508L1939-508Q1976-508 2002-496.50Q2028-485 2047.50-464.50Q2067-444 2084-416L2084-416L2090-416L2087-632L2007-647L2007-692L2181-729L2212-724L2210-592L2210-64L2281-50L2281 0L2099 8L2089-87L2085-87Q2068-58 2047.50-35Q2027-12 1999 1Q1971 14 1931 14ZM2085-116L2085-383Q2068-399 2052-409L2052-409Q2022-430 1984-430L1984-430Q1949-430 1921-410.50Q1893-391 1876.50-351Q1860-311 1860-247L1860-247Q1860-186 1876-146Q1892-106 1920-87Q1948-68 1984-68L1984-68Q2024-68 2055-90L2055-90Q2070-101 2085-116L2085-116Z M2591 14L2591 14Q2514 14 2457-17Q2400-48 2369.50-105Q2339-162 2339-242L2339-242Q2339-322 2370.50-382Q2402-442 2458-475Q2514-508 2585-508L2585-508Q2649-508 2696.50-483Q2744-458 2770-412.50Q2796-367 2796-305L2796-305Q2796-285 2794-268.50Q2792-252 2789-239L2789-239L2469-239Q2471-189 2488-153L2488-153Q2509-111 2544.50-89.50Q2580-68 2626-68L2626-68Q2675-68 2707.50-85Q2740-102 2765-131L2765-131L2801-102Q2780-68 2751.50-41.50Q2723-15 2684-0.50Q2645 14 2591 14ZM2469-289L2469-289L2646-289Q2666-297 2672.50-310.50Q2679-324 2679-346L2679-346Q2679-381 2667.50-405Q2656-429 2635-441.50Q2614-454 2584-454L2584-454Q2551-454 2525-434Q2499-414 2484-371L2484-371Q2472-338 2469-289Z M3124 0L2863 0L2863-53L2934-60Q2934-63 2934-67L2934-67Q2934-104 2934-143Q2934-182 2934-215L2934-215L2934-269Q2934-294 2934-314.50Q2934-335 2933.50-354.50Q2933-374 2933-394L2933-394L2858-399L2858-447L3011-502L3041-497L3053-403L3062-403Q3084-434 3110.50-457.50Q3137-481 3168.50-494.50Q3200-508 3237-508L3237-508Q3308-508 3345.50-464.50Q3383-421 3383-334L3383-334L3383-215Q3383-181 3383.50-142.50Q3384-104 3384-67L3384-67Q3384-63 3384-60L3384-60L3452-53L3452 0L3191 0L3191-53L3257-60Q3257-63 3257-67L3257-67Q3257-104 3257.50-142.50Q3258-181 3258-215L3258-215L3258-315Q3258-370 3239.50-392.50Q3221-415 3181-415L3181-415Q3158-415 3134.50-407.50Q3111-400 3087-386L3087-386Q3074-378 3060-368L3060-368L3060-215Q3060-182 3060.50-143Q3061-104 3061-67L3061-67Q3061-63 3061-59L3061-59L3124-53L3124 0Z"/><rect style="fill:var(--logo-point)" x="3535.75" y="-167.5" width="167.5" height="167.5"/><path style="fill:var(--logo-desc)" transform="translate(21.52 581.5) scale(0.275)" d="M346 12L346 12Q263 12 195.50-27Q128-66 88.50-141.50Q49-217 49-325L49-325Q49-405 72-468.50Q95-532 136.50-576Q178-620 232-643Q286-666 348-666L348-666Q410-666 458-641.50Q506-617 537-583L537-583L475-512Q450-538 419.50-551.50Q389-565 351-565L351-565Q299-565 257.50-536Q216-507 192-454Q168-401 168-328L168-328Q168-253 191-199.50Q214-146 256-117.50Q298-89 354-89L354-89Q396-89 429-106Q462-123 489-151L489-151L548-82Q508-36 458-12Q408 12 346 12Z M1120 12L1120 12Q1035 12 970-29.50Q905-71 868.50-147.50Q832-224 832-330L832-330Q832-436 868.50-511Q905-586 970-626Q1035-666 1120-666L1120-666Q1206-666 1271-626Q1336-586 1372.50-511Q1409-436 1409-330L1409-330Q1409-224 1372.50-147.50Q1336-71 1271-29.50Q1206 12 1120 12ZM1120-89L1120-89Q1172-89 1209.50-118.50Q1247-148 1268-202.50Q1289-257 1289-330L1289-330Q1289-403 1268-455.50Q1247-508 1209.50-536.50Q1172-565 1120-565L1120-565Q1069-565 1031-536.50Q993-508 972-455.50Q951-403 951-330L951-330Q951-257 972-202.50Q993-148 1031-118.50Q1069-89 1120-89Z M1891 0L1780 0L1780-654L1907-654L2103-294Q2121-261 2137.50-223Q2154-185 2169-146L2169-146L2173-146Q2169-199 2164-256.50Q2159-314 2159-368L2159-368L2159-654L2270-654L2270 0L2143 0L1947-360Q1929-393 1911.50-431Q1894-469 1879-508L1879-508L1875-508Q1881-457 1886-399.50Q1891-342 1891-286L1891-286L1891 0Z M2868 12L2868 12Q2800 12 2739.50-13Q2679-38 2632-84L2632-84L2695-160Q2730-126 2776.50-107.50Q2823-89 2870-89L2870-89Q2926-89 2955-112Q2984-135 2984-173L2984-173Q2984-200 2971-216.50Q2958-233 2935.50-245Q2913-257 2883-269L2883-269L2793-308Q2761-322 2730.50-344.50Q2700-367 2680.50-400.50Q2661-434 2661-482L2661-482Q2661-534 2689.50-575.50Q2718-617 2767.50-641.50Q2817-666 2881-666L2881-666Q2940-666 2992.50-644.50Q3045-623 3082-586L3082-586L3021-510Q2989-536 2954-550.50Q2919-565 2881-565L2881-565Q2835-565 2806.50-544.50Q2778-524 2778-488L2778-488Q2778-463 2792.50-446.50Q2807-430 2831.50-418.50Q2856-407 2882-396L2882-396L2971-359Q3010-342 3040-319Q3070-296 3086.50-263Q3103-230 3103-182L3103-182Q3103-129 3075-85Q3047-41 2994.50-14.50Q2942 12 2868 12Z M3707 12L3707 12Q3650 12 3604.50-4Q3559-20 3526.50-55Q3494-90 3476.50-146Q3459-202 3459-281L3459-281L3459-654L3575-654L3575-272Q3575-203 3591.50-163Q3608-123 3638-106Q3668-89 3707-89L3707-89Q3747-89 3777.50-106Q3808-123 3825.50-163Q3843-203 3843-272L3843-272L3843-654L3954-654L3954-281Q3954-202 3937-146Q3920-90 3887.50-55Q3855-20 3809.50-4Q3764 12 3707 12Z M4745 0L4357 0L4357-654L4473-654L4473-98L4745-98L4745 0Z M5227 0L5111 0L5111-556L4922-556L4922-654L5416-654L5416-556L5227-556L5227 0Z M5881 0L5765 0L5765-654L5881-654L5881 0Z M6398 0L6287 0L6287-654L6414-654L6610-294Q6628-261 6644.50-223Q6661-185 6676-146L6676-146L6680-146Q6676-199 6671-256.50Q6666-314 6666-368L6666-368L6666-654L6777-654L6777 0L6650 0L6454-360Q6436-393 6418.50-431Q6401-469 6386-508L6386-508L6382-508Q6388-457 6393-399.50Q6398-342 6398-286L6398-286L6398 0Z M7458 12L7458 12Q7370 12 7300-27Q7230-66 7190-141.50Q7150-217 7150-325L7150-325Q7150-405 7173.50-468Q7197-531 7239.50-575.50Q7282-620 7338-643Q7394-666 7459-666L7459-666Q7529-666 7578-641Q7627-616 7657-583L7657-583L7595-512Q7571-536 7540-550.50Q7509-565 7463-565L7463-565Q7405-565 7361-536.50Q7317-508 7293-455Q7269-402 7269-328L7269-328Q7269-254 7292-200Q7315-146 7359.50-117.50Q7404-89 7469-89L7469-89Q7497-89 7522-96.50Q7547-104 7563-118L7563-118L7563-259L7439-259L7439-354L7667-354L7667-66Q7634-33 7579.50-10.50Q7525 12 7458 12Z"/></symbol><symbol id="bc-wordmark" viewBox="35 -729 3668.25 743"><path style="fill:var(--logo-word)" d="M332 0L35 0L35-58L125-63Q125-83 125-102L125-102Q125-153 125-204L125-204L125-460Q125-511 125-562L125-562Q125-581 125-601L125-601L35-606L35-664L347-664Q426-664 481.50-645Q537-626 565.50-590.50Q594-555 594-506L594-506Q594-460 569.50-427Q545-394 498.50-375Q452-356 384-352L384-352L384-346Q464-343 519-324.50Q574-306 602.50-272Q631-238 631-187L631-187Q631-148 613.50-114Q596-80 560-54Q524-28 467.50-14Q411 0 332 0L332 0ZM319-316L261-316L261-206Q261-154 261-103L261-103Q261-81 262-59L262-59L318-59Q406-59 448.50-92Q491-125 491-187L491-187Q491-251 449.50-283.50Q408-316 319-316L319-316ZM322-605L262-605Q261-584 261-563L261-563Q261-511 261-460L261-460L261-373L313-373Q363-373 395.50-386.50Q428-400 444-426.50Q460-453 460-492L460-492Q460-532 444.50-556.50Q429-581 398.50-593Q368-605 322-605L322-605Z M954 14L954 14Q885 14 827-16Q769-46 734.50-104.50Q700-163 700-246L700-246Q700-330 735-388.50Q770-447 828-477.50Q886-508 954-508L954-508Q1021-508 1079-478Q1137-448 1172.50-390Q1208-332 1208-249L1208-249Q1208-166 1173-107Q1138-48 1080.50-17Q1023 14 954 14ZM954-43L954-43Q992-43 1018.50-64.50Q1045-86 1059.50-131Q1074-176 1074-246L1074-246Q1074-316 1059.50-361.50Q1045-407 1018.50-429Q992-451 954-451L954-451Q915-451 888.50-429.50Q862-408 848-363Q834-318 834-248L834-248Q834-177 848-132Q862-87 888.50-65Q915-43 954-43Z M1564 0L1275 0L1275-53L1345-60Q1345-63 1345-67L1345-67Q1346-104 1346-143Q1346-182 1346-215L1346-215L1346-269Q1346-294 1346-314.50Q1346-335 1345.50-354.50Q1345-374 1345-394L1345-394L1269-399L1269-447L1424-502L1454-497L1465-364L1472-363L1472-360L1477-360Q1492-407 1513.50-439.50Q1535-472 1561-489Q1587-506 1619-506L1619-506Q1651-506 1672.50-489Q1694-472 1701-446L1701-446Q1699-412 1680.50-389Q1662-366 1629-366L1629-366Q1606-366 1588.50-376Q1571-386 1557-403L1557-403L1553-406Q1529-389 1510-365L1510-365Q1487-338 1472-306L1472-306L1472-215Q1472-182 1472-143Q1472-104 1473-67L1473-67Q1473-64 1473-61L1473-61L1564-53L1564 0Z M1931 14L1931 14Q1873 14 1826.50-16.50Q1780-47 1754-105Q1728-163 1728-244L1728-244Q1728-327 1756-386Q1784-445 1832-476.50Q1880-508 1939-508L1939-508Q1976-508 2002-496.50Q2028-485 2047.50-464.50Q2067-444 2084-416L2084-416L2090-416L2087-632L2007-647L2007-692L2181-729L2212-724L2210-592L2210-64L2281-50L2281 0L2099 8L2089-87L2085-87Q2068-58 2047.50-35Q2027-12 1999 1Q1971 14 1931 14ZM2085-116L2085-383Q2068-399 2052-409L2052-409Q2022-430 1984-430L1984-430Q1949-430 1921-410.50Q1893-391 1876.50-351Q1860-311 1860-247L1860-247Q1860-186 1876-146Q1892-106 1920-87Q1948-68 1984-68L1984-68Q2024-68 2055-90L2055-90Q2070-101 2085-116L2085-116Z M2591 14L2591 14Q2514 14 2457-17Q2400-48 2369.50-105Q2339-162 2339-242L2339-242Q2339-322 2370.50-382Q2402-442 2458-475Q2514-508 2585-508L2585-508Q2649-508 2696.50-483Q2744-458 2770-412.50Q2796-367 2796-305L2796-305Q2796-285 2794-268.50Q2792-252 2789-239L2789-239L2469-239Q2471-189 2488-153L2488-153Q2509-111 2544.50-89.50Q2580-68 2626-68L2626-68Q2675-68 2707.50-85Q2740-102 2765-131L2765-131L2801-102Q2780-68 2751.50-41.50Q2723-15 2684-0.50Q2645 14 2591 14ZM2469-289L2469-289L2646-289Q2666-297 2672.50-310.50Q2679-324 2679-346L2679-346Q2679-381 2667.50-405Q2656-429 2635-441.50Q2614-454 2584-454L2584-454Q2551-454 2525-434Q2499-414 2484-371L2484-371Q2472-338 2469-289Z M3124 0L2863 0L2863-53L2934-60Q2934-63 2934-67L2934-67Q2934-104 2934-143Q2934-182 2934-215L2934-215L2934-269Q2934-294 2934-314.50Q2934-335 2933.50-354.50Q2933-374 2933-394L2933-394L2858-399L2858-447L3011-502L3041-497L3053-403L3062-403Q3084-434 3110.50-457.50Q3137-481 3168.50-494.50Q3200-508 3237-508L3237-508Q3308-508 3345.50-464.50Q3383-421 3383-334L3383-334L3383-215Q3383-181 3383.50-142.50Q3384-104 3384-67L3384-67Q3384-63 3384-60L3384-60L3452-53L3452 0L3191 0L3191-53L3257-60Q3257-63 3257-67L3257-67Q3257-104 3257.50-142.50Q3258-181 3258-215L3258-215L3258-315Q3258-370 3239.50-392.50Q3221-415 3181-415L3181-415Q3158-415 3134.50-407.50Q3111-400 3087-386L3087-386Q3074-378 3060-368L3060-368L3060-215Q3060-182 3060.50-143Q3061-104 3061-67L3061-67Q3061-63 3061-59L3061-59L3124-53L3124 0Z"/><rect style="fill:var(--logo-point)" x="3535.75" y="-167.5" width="167.5" height="167.5"/></symbol><symbol id="bc-mark" viewBox="35 -664 847.25 664"><path style="fill:var(--logo-word)" d="M332 0L35 0L35-58L125-63Q125-83 125-102L125-102Q125-153 125-204L125-204L125-460Q125-511 125-562L125-562Q125-581 125-601L125-601L35-606L35-664L347-664Q426-664 481.50-645Q537-626 565.50-590.50Q594-555 594-506L594-506Q594-460 569.50-427Q545-394 498.50-375Q452-356 384-352L384-352L384-346Q464-343 519-324.50Q574-306 602.50-272Q631-238 631-187L631-187Q631-148 613.50-114Q596-80 560-54Q524-28 467.50-14Q411 0 332 0L332 0ZM319-316L261-316L261-206Q261-154 261-103L261-103Q261-81 262-59L262-59L318-59Q406-59 448.50-92Q491-125 491-187L491-187Q491-251 449.50-283.50Q408-316 319-316L319-316ZM322-605L262-605Q261-584 261-563L261-563Q261-511 261-460L261-460L261-373L313-373Q363-373 395.50-386.50Q428-400 444-426.50Q460-453 460-492L460-492Q460-532 444.50-556.50Q429-581 398.50-593Q368-605 322-605L322-605Z"/><rect style="fill:var(--logo-point)" x="714.75" y="-167.5" width="167.5" height="167.5"/></symbol></svg>
+<!-- borden:end -->
+<style>
+html{scroll-padding-top:var(--space-5)}
+*{min-width:0}
+body{overflow-x:clip}
+.bc-siteheader{padding-inline:max(var(--gutter),calc((100% - var(--container))/2 + var(--gutter)))}
+.what{font:400 13px/18px var(--font-sans);color:var(--ink-muted)}
+.brand{display:flex;align-items:center;gap:var(--space-4)}
+.bc-siteheader__nav a{white-space:nowrap}
+main{box-sizing:border-box;max-width:var(--container);margin:0 auto;padding:var(--space-7) var(--gutter) var(--space-8);display:grid;grid-template-columns:184px minmax(0,820px);gap:0 var(--space-8);align-items:start}
+.top{grid-column:2;padding-bottom:var(--space-7)}
+.top h1.bc-heading__title{font-size:40px;line-height:46px;letter-spacing:-.02em}
+.top .bc-heading__lede{font-size:20px;line-height:30px}
+.toc{grid-column:1;grid-row:2;position:sticky;top:var(--space-5);max-height:calc(100vh - 48px);overflow-y:auto}
+.toc p{margin:0 0 var(--space-2);font:500 13px/18px var(--font-sans);color:var(--ink-muted)}
+.toc ol{margin:0;padding:0;list-style:none;display:grid}
+.toc a{display:block;padding:6px 0;font:400 15px/20px var(--font-sans);color:var(--ink);text-decoration:none;border-top:var(--hairline) solid var(--line)}
+.toc a:hover{color:var(--link);text-decoration:underline;text-underline-offset:.2em}
+.toc a:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.text{grid-column:2;grid-row:2}
+.text>section{padding-top:var(--space-6);margin-bottom:var(--space-7);border-top:var(--hairline) solid var(--line);display:grid;gap:var(--space-5);grid-template-columns:minmax(0,1fr)}
+.text h2{margin:0;font:500 26px/32px var(--font-serif);letter-spacing:-.01em;text-wrap:balance;max-width:26em}
+.text h3{margin:var(--space-3) 0 0;font:500 20px/26px var(--font-serif);letter-spacing:-.01em}
+.bc-prose code,td code,dd code,li code,p code{font:400 14px/20px var(--font-mono);overflow-wrap:anywhere}
+.bc-table td{vertical-align:top}
+.bc-table td:first-child{font-weight:500}
+.bc-table a,.bc-step a,.bc-alert a,figcaption a,.src a,.wrong a{color:var(--link);text-underline-offset:.2em}
+.bc-table .bc-badge{white-space:nowrap}
+.nw,.one td:first-child{white-space:nowrap}
+.two>.bc-prose{align-content:start}
+.src code{font:400 12px/20px var(--font-mono)}
+figure{margin:0;display:grid;gap:var(--space-3);grid-template-columns:minmax(0,1fr)}
+figcaption{max-width:var(--measure);font:400 13px/18px var(--font-sans);color:var(--ink-muted)}
+.draw{overflow-x:auto;padding:var(--space-4) 0}
+.draw:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.draw svg{display:block;width:100%;min-width:780px;height:auto}
+.draw text{font:400 14px var(--font-sans);fill:var(--ink)}
+.draw .s{font-size:13px}
+.draw .b{font-weight:600}
+.draw .m{fill:var(--ink-muted)}
+.draw .num{font-variant-numeric:tabular-nums}
+.draw .mono{font:500 14px var(--font-mono)}
+.draw .on{fill:var(--on-bordeaux)}
+.draw .bg{paint-order:stroke;stroke:var(--surface);stroke-width:6px}
+.box{fill:var(--surface-raised);stroke:var(--line-strong)}
+.lead{fill:var(--bordeaux);stroke:var(--bordeaux)}
+.cell,.note{fill:var(--surface-raised);stroke:var(--line)}
+.cell{stroke:var(--line-strong)}
+.ar{fill:none;stroke:var(--ink-muted);stroke-width:1.5}
+.c1l{stroke:var(--chart-1);stroke-width:2.5}
+.thin{fill:none;stroke:var(--line-strong)}
+.thin2{stroke:var(--line-strong);stroke-width:1.25}
+.dash{stroke-dasharray:5 4}
+.tip{fill:var(--ink-muted)}
+.line,.grid{stroke:var(--line);fill:none}
+.life{stroke:var(--line-strong);fill:none}
+.x{stroke:var(--danger);stroke-width:2;fill:none}
+.dot{fill:var(--ink)}
+.hol{fill:var(--surface-raised);stroke:var(--ink);stroke-width:2}
+.c1{fill:var(--chart-1)}
+.seg{fill:var(--surface-raised);stroke:var(--line-strong)}
+.op{fill:var(--surface-tint)}
+.mv{stroke-dasharray:3 3}
+.am{fill:var(--warning-soft);stroke:var(--warning)}
+.bl{stroke:var(--chart-1);stroke-width:3;fill:none}
+.wf{fill:var(--chart-4);stroke:var(--line-strong)}
+.wf.ok{fill:var(--surface-raised)}
+pre{margin:0;padding:var(--space-4);overflow-x:auto;border:var(--hairline) solid var(--line);border-radius:var(--radius-lg);background:var(--surface-raised);font:400 13px/20px var(--font-mono)}
+pre:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-5)}
+.shot{margin:0}
+.shot img{display:block;width:100%;height:auto;border:var(--hairline) solid var(--line);border-radius:var(--radius-lg)}
+.bc-steps.one{grid-template-columns:minmax(0,1fr);gap:0}
+.one .bc-step{display:grid;grid-template-columns:28px minmax(0,1fr);gap:var(--space-1) 0;align-items:baseline;padding-block:var(--space-3)}
+.one .bc-step>*{margin:0}
+.one .bc-step__text{grid-column:2}
+.lights{margin:0;display:grid;border-top:var(--hairline) solid var(--line)}
+.lights>div{display:grid;grid-template-columns:20px minmax(0,190px) minmax(0,1fr);gap:var(--space-3);padding:var(--space-3) 0;border-bottom:var(--hairline) solid var(--line);align-items:start}
+.lights dt{font-weight:600}
+.lights dd{margin:0;color:var(--ink-muted)}
+.lamp{width:16px;height:16px;border-radius:50%;margin-top:3px;box-sizing:border-box;border:var(--hairline) solid var(--line-strong);background:var(--lamp,transparent)}
+.green{--lamp:var(--success)}.blue{--lamp:var(--info)}.amber{--lamp:var(--warning)}.red{--lamp:var(--danger)}.white{--lamp:light-dark(var(--surface-raised),var(--ink))}
+@media(prefers-color-scheme:light){.amber{filter:brightness(1.75)}}
+.wrong{display:grid;border-top:var(--hairline) solid var(--line)}
+.wrong details{border-bottom:var(--hairline) solid var(--line)}
+.wrong summary{padding:var(--space-3) 0;margin-left:18px;list-style-position:outside;cursor:pointer;font-weight:600}
+.wrong p{padding-left:18px}
+.wrong summary:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.wrong p{margin:0 0 var(--space-4);max-width:var(--measure)}
+.src{grid-column:2;padding-top:var(--space-5);border-top:var(--hairline) solid var(--line);display:grid;gap:var(--space-3);font:400 13px/20px var(--font-sans);color:var(--ink-muted)}
+.src p{margin:0;max-width:var(--measure)}
+@media(max-width:1000px){
+ main{grid-template-columns:minmax(0,1fr);gap:0}
+ .top,.toc,.text,.src{grid-column:1;grid-row:auto}
+ .toc{position:static;max-height:none;margin-bottom:var(--space-7)}
+ .toc ol{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 var(--space-5)}
+}
+@media(max-width:640px){
+ .bc-siteheader{--gutter:16px;padding-block:var(--space-3)}
+ .bc-siteheader__nav{gap:var(--space-4);flex:1;justify-content:space-between}
+ .brand{display:none}
+ main{--gutter:16px;padding-top:var(--space-6)}
+ .top{padding-bottom:var(--space-6)}
+ .top h1.bc-heading__title{font-size:32px;line-height:38px}
+ .top .bc-heading__lede{font-size:17px;line-height:26px}
+ .toc a{padding:10px 0}
+ .two{grid-template-columns:minmax(0,1fr)}
+ .lights>div{grid-template-columns:20px minmax(0,1fr);row-gap:2px}
+ .lights dd{grid-column:2}
+ .stack thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .stack,.stack tbody{display:block}
+ .stack tr{display:grid;gap:var(--space-1);padding-block:var(--space-3);border-bottom:var(--hairline) solid var(--line)}
+ .stack td{display:grid;grid-template-columns:92px minmax(0,1fr);gap:var(--space-3);border:0;padding:0}
+ .stack td::before{content:attr(data-h);font:400 13px/22px var(--font-sans);color:var(--ink-muted)}
+ .stack td:first-child{display:block;font-weight:600}
+ .stack td:first-child::before{content:none}
+ .stack td:empty{display:none}
+ .pair td{display:block}
+ .pair td::before{content:none}
+}
+</style>
+</head>
+<body>
+<a class="bc-skiplink" href="#main">Skip to content</a>
+<header class="bc-siteheader">
+<div class="brand"><svg class="bc-logo bc-logo--wordmark" style="--logo-h:22px" role="img" aria-label="Borden Consulting"><use href="#bc-wordmark"/></svg><span class="what">Smart Servo</span></div>
+<nav class="bc-siteheader__nav" aria-label="Pages"><a href="index.html">Overview</a><a href="radio.html">Radio</a><a href="board.html" aria-current="page">Board</a><a href="website.html">Website</a><a href="../setup.html">Setup</a></nav>
+</header>
+<main id="main">
+<div class="top bc-heading">
+<p class="bc-eyebrow">How it works: board</p>
+<h1 class="bc-heading__title h1 bc-point">The board sends a press only when the drive has just said “open”</h1>
+<p class="bc-heading__lede">One small set of rules per flap decides when to ask, warn, send or give up. The rest of the program gives those rules a radio, a light, a button, a page and a connection to the website.</p>
+</div>
+<nav class="toc" aria-labelledby="toc"><p id="toc">On this page</p><ol><li><a href="#states">The six states</a></li><li><a href="#times">All times</a></li><li><a href="#wrong">When something goes wrong</a></li><li><a href="#light">Light and button</a></li><li><a href="#several">Several flaps</a></li><li><a href="#files">Files</a></li><li><a href="#loop">The program</a></li><li><a href="#flash">What is stored</a></li><li><a href="#page">Page and Wi-Fi</a></li><li><a href="#log">Log and watchdog</a></li><li><a href="#usb">Over USB</a></li><li><a href="#change">Change something</a></li><li><a href="#build">Build and test</a></li></ol></nav>
+<div class="text">
+<section id="states">
+<h2>Only one way leads into “closing”</h2>
+<figure>
+<div class="draw" tabindex="0" role="region" aria-label="Drawing, scrolls sideways on a narrow screen"><svg viewBox="0 0 820 390" role="img" aria-labelledby="st-t"><title id="st-t">The six states of a flap. Unknown leads to open or closed by the drive's first answer. Closed leads to open. Open leads to warning when the time is up, warning to closing when the press is sent. Closing leads to blocked if the flap is still open. Warning, closing and blocked lead back to open. The answer closed leads to closed from any state.</title><defs><marker id="st-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="tip" d="M0 0L10 5L0 10z"/></marker><marker id="st-c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="c1" d="M0 0L10 5L0 10z"/></marker></defs><path class="ar" d="M114 221H182" marker-end="url(#st-a)"/><text x="148" y="213" class="s" text-anchor="middle">“open”</text><path class="ar" d="M288 221H356" marker-end="url(#st-a)"/><text x="322" y="213" class="s" text-anchor="middle">time up</text><path class="ar c1l" d="M462 221H530" marker-end="url(#st-c)"/><text x="496" y="213" class="s b" text-anchor="middle">press sent</text><path class="ar" d="M636 221H704" marker-end="url(#st-a)"/><text x="670" y="213" class="s" text-anchor="middle">still open</text><path class="ar" d="M410 196V152H268V194" marker-end="url(#st-a)"/><text x="339" y="130" class="s" text-anchor="middle">switch or button pressed,</text><text x="339" y="146" class="s" text-anchor="middle">or no clear “open”</text><path class="ar" d="M584 196V100H236V194" marker-end="url(#st-a)"/><text x="410" y="93" class="s" text-anchor="middle">switch pressed, or the press never arrived</text><path class="ar" d="M758 196V48H204V194" marker-end="url(#st-a)"/><text x="481" y="41" class="s" text-anchor="middle">switch pressed, or “Close now” on the board’s page</text><path class="ar" d="M440 246V290H734V248" marker-end="url(#st-a)"/><text x="508" y="283" class="s" text-anchor="middle">not taken, third time</text><path class="ar" d="M62 246V334" marker-end="url(#st-a)"/><path class="ar" d="M212 246V334" marker-end="url(#st-a)"/><path class="ar" d="M410 246V334" marker-end="url(#st-a)"/><path class="ar" d="M584 246V334" marker-end="url(#st-a)"/><path class="ar" d="M776 246V334" marker-end="url(#st-a)"/><path class="ar" d="M256 336V248" marker-end="url(#st-a)"/><text x="264" y="318" class="s">“open”</text><text x="71" y="296" class="s">“closed”,</text><text x="71" y="313" class="s">from any state</text><rect class="box" x="10" y="196" width="104" height="50" rx="3"/><text x="62" y="226" class="b" text-anchor="middle">unknown</text><rect class="box" x="184" y="196" width="104" height="50" rx="3"/><text x="236" y="226" class="b" text-anchor="middle">open</text><rect class="box" x="358" y="196" width="104" height="50" rx="3"/><text x="410" y="226" class="b" text-anchor="middle">warning</text><rect class="lead" x="532" y="196" width="104" height="50" rx="3"/><text x="584" y="226" class="b on" text-anchor="middle">closing</text><rect class="box" x="706" y="196" width="104" height="50" rx="3"/><text x="758" y="226" class="b" text-anchor="middle">blocked</text><rect class="box" x="10" y="336" width="800" height="46" rx="3"/><text x="410" y="364" class="b" text-anchor="middle">closed</text></svg></div>
+<figcaption>The states of one flap, with the names the program uses. Words in quotes are answers of the drive. The rules are the class <code class="nw">Flap</code> in <code class="nw">firmware/autoclose/flap.h</code>.</figcaption>
+</figure>
+<table class="bc-table stack">
+<thead><tr><th scope="col">State</th><th scope="col">Meaning</th><th scope="col">Asks the drive</th><th scope="col">Ends when</th></tr></thead>
+<tbody>
+<tr><td>unknown</td><td data-h="Meaning"><div>The board has just started.</div></td><td data-h="Asks the drive"><div>After 3 s</div></td><td data-h="Ends when"><div>The first answer comes.</div></td></tr>
+<tr><td>closed</td><td data-h="Meaning"><div>The last answer was “closed”.</div></td><td data-h="Asks the drive"><div>Every minute, and 8 s after a press</div></td><td data-h="Ends when"><div>An answer is not “closed”. The time counts from the press, or from this answer if no press was heard.</div></td></tr>
+<tr><td>open</td><td data-h="Meaning"><div>The time runs, unless auto-close is off or on hold.</div></td><td data-h="Asks the drive"><div>Every minute, 8 s after a press, and when the time is up</div></td><td data-h="Ends when"><div>The time is up and the drive says “open”: warning.</div></td></tr>
+<tr><td>warning</td><td data-h="Meaning"><div>The light blinks amber for 5 s.</div></td><td data-h="Asks the drive"><div>At its end</div></td><td data-h="Ends when"><div>“Open” again: the press goes out. Anything else, a press of the switch or a tap on the button: back to open.</div></td></tr>
+<tr><td>closing</td><td data-h="Meaning"><div>The press was sent.</div></td><td data-h="Asks the drive"><div>After 12 s</div></td><td data-h="Ends when"><div>“Closed”: done. Still “open” although the drive had acknowledged: blocked. Still “open” and not acknowledged: back to open, next warning after a minute.</div></td></tr>
+<tr><td>blocked</td><td data-h="Meaning"><div>The flap did not close. The board leaves it alone.</div></td><td data-h="Asks the drive"><div>Every minute</div></td><td data-h="Ends when"><div>Someone presses the switch, closes the flap, or taps “Close now” on the board’s page.</div></td></tr>
+</tbody>
+</table>
+<div class="bc-prose">
+<p>Between the last “open” and the press the board listens for another 250 ms. If somebody presses the switch in that moment, nothing is sent. If the answer gets older than 1.5 s, the board asks again.</p>
+<p>“Close now” on the board’s page starts the same warning with the same checks, only without the wait. The website has no such button.</p>
+</div>
+</section>
+
+<section id="times">
+<h2>All times stand at the top of flap.h</h2>
+<table class="bc-table stack">
+<thead><tr><th scope="col">What</th><th scope="col">Value</th><th scope="col">Constant</th></tr></thead>
+<tbody>
+<tr><td>Time before a flap is closed, can be set for each flap</td><td data-h="Value"><div>5 min, from 1 to 60</div></td><td data-h="Constant"><div><code class="nw">DELAY_DEFAULT_S</code>, <code class="nw">DELAY_MIN_S</code>, <code class="nw">DELAY_MAX_S</code></div></td></tr>
+<tr><td>Warning, can be set for the board</td><td data-h="Value"><div>5 s, from 3 to 60</div></td><td data-h="Constant"><div><code class="nw">WARN_DEFAULT_S</code>, <code class="nw">WARN_MIN_S</code>, <code class="nw">WARN_MAX_S</code></div></td></tr>
+<tr><td>Regular question</td><td data-h="Value"><div>60 s</div></td><td data-h="Constant"><div><code class="nw">ASK_EVERY_MS</code></div></td></tr>
+<tr><td>Question after a missing or odd answer</td><td data-h="Value"><div>15 s</div></td><td data-h="Constant"><div><code class="nw">ASK_SOON_MS</code></div></td></tr>
+<tr><td>Question after a press, so that the flap can finish moving</td><td data-h="Value"><div>8 s</div></td><td data-h="Constant"><div><code class="nw">SETTLE_MS</code></div></td></tr>
+<tr><td>First question after sending, and the following ones</td><td data-h="Value"><div>12 s, then 10 s</div></td><td data-h="Constant"><div><code class="nw">CHECK_MS</code>, <code class="nw">CHECK_AGAIN_MS</code></div></td></tr>
+<tr><td>Oldest “open” that allows a press</td><td data-h="Value"><div>1.5 s</div></td><td data-h="Constant"><div><code class="nw">ANSWER_FRESH_MS</code></div></td></tr>
+<tr><td>Listening between that “open” and the press</td><td data-h="Value"><div>250 ms</div></td><td data-h="Constant"><div><code class="nw">LISTEN_FIRST_MS</code></div></td></tr>
+<tr><td>Pause before the next warning after a failed try</td><td data-h="Value"><div>60 s</div></td><td data-h="Constant"><div><code class="nw">RETRY_MS</code></div></td></tr>
+<tr><td>Tries that never reach the drive</td><td data-h="Value"><div>3</div></td><td data-h="Constant"><div><code class="nw">MAX_TRIES</code></div></td></tr>
+<tr><td>Missing or odd answers in a row before the board reports them</td><td data-h="Value"><div>5</div></td><td data-h="Constant"><div><code class="nw">SILENT_AFTER</code>, <code class="nw">ODD_AFTER</code></div></td></tr>
+<tr><td>Moves of a flap</td><td data-h="Value"><div>9 in 10 min</div></td><td data-h="Constant"><div><code class="nw">BLUM_MOVES</code>, <code class="nw">BLUM_WINDOW_MS</code></div></td></tr>
+</tbody>
+</table>
+<div class="bc-prose"><p>8 s for a movement is an assumption. How long the flap takes has not been measured. The times of learning, watching and the website are constants in <code class="nw">autoclose.ino</code>, next to the code that uses them.</p></div>
+</section>
+
+<section id="wrong">
+<h2>In doubt the board does nothing and says so</h2>
+<table class="bc-table stack">
+<thead><tr><th scope="col">What happens</th><th scope="col">The board</th><th scope="col">Light</th></tr></thead>
+<tbody>
+<tr><td>The drive does not answer</td><td data-h="The board"><div>Asks every 15 s. After 5 missing answers it notes <code class="nw">silent</code> and asks every minute. Sends nothing.</div></td><td data-h="Light"><div>Steady amber after 5 missing answers</div></td></tr>
+<tr><td>The drive answers something else than open or closed</td><td data-h="The board"><div>Notes <code class="nw">odd</code>, asks again after 15 s, and lets the time run on. Sends nothing until an exact “open”.</div></td><td data-h="Light"><div>Steady amber after 5 in a row</div></td></tr>
+<tr><td>The press does not reach the drive</td><td data-h="The board"><div>Tries again after a minute with a new warning, 3 times in all. Then blocked.</div></td><td data-h="Light"><div>Steady amber when blocked</div></td></tr>
+<tr><td>The drive takes the press, the flap stays open</td><td data-h="The board"><div>Something is in the way. Blocked at once, no second try.</div></td><td data-h="Light"><div>Steady amber</div></td></tr>
+<tr><td>The drive took the press and is silent afterwards</td><td data-h="The board"><div>Asks after 12 s, three more times 10 s apart, then every minute. Does not send again.</div></td><td data-h="Light"><div>Steady amber after 5 missing answers</div></td></tr>
+<tr><td>The acknowledgement of the press is lost</td><td data-h="The board"><div>Counts as unsure. The question 12 s later decides.</div></td><td data-h="Light"><div>Blue blip</div></td></tr>
+<tr><td>9 moves in 10 minutes</td><td data-h="The board"><div>Notes <code class="nw">resting</code> and looks again every minute.</div></td><td data-h="Light"><div>Blue blip</div></td></tr>
+<tr><td>The board did not hear the switch</td><td data-h="The board"><div>Finds the flap open at the next question, a minute later at most.</div></td><td data-h="Light"><div>Blue blip</div></td></tr>
+<tr><td>Someone closes the flap by hand during the warning</td><td data-h="The board"><div>Asks at the end of the warning. If the drive still says “open” while the flap moves, the press goes out and may open it again. What the drive says then is unknown.</div></td><td data-h="Light"><div>Fast amber</div></td></tr>
+<tr><td>The radio module drops out</td><td data-h="The board"><div>Tries to start it every 10 s. Meanwhile every question counts as unanswered.</div></td><td data-h="Light"><div>Slow red</div></td></tr>
+<tr><td>The program hangs</td><td data-h="The board"><div>The watchdog restarts the board after 30 s. An open flap gets the whole time again.</div></td><td data-h="Light"><div>Dark until the drives have answered</div></td></tr>
+</tbody>
+</table>
+</section>
+
+<section id="light">
+<h2>One light and one button are enough at the cabinet</h2>
+<dl class="lights">
+<div><span class="lamp amber" aria-hidden="true"></span><dt>Amber, blinks fast</dt><dd>A flap closes in a moment. A tap on the button keeps it open.</dd></div>
+<div><span class="lamp white" aria-hidden="true"></span><dt>White, blinks slowly</dt><dd>The board is waiting for the switch of a new flap.</dd></div>
+<div><span class="lamp red" aria-hidden="true"></span><dt>Red, blinks slowly</dt><dd>The radio module does not answer.</dd></div>
+<div><span class="lamp amber" aria-hidden="true"></span><dt>Amber, steady</dt><dd>A flap did not close, or a drive gives no usable answer. The board’s page says which.</dd></div>
+<div><span class="lamp blue" aria-hidden="true"></span><dt>Blue, a blip every 5 s</dt><dd>At least one flap is open, or closing.</dd></div>
+<div><span class="lamp green" aria-hidden="true"></span><dt>Green, a blip every 5 s</dt><dd>All flaps are closed.</dd></div>
+<div><span class="lamp" aria-hidden="true"></span><dt>Dark</dt><dd>The board has just started and has not heard from every drive.</dd></div>
+</dl>
+<div class="bc-prose">
+<p>The list is in order of priority: with several flaps the light shows the first line that is true for any of them. The code is <code class="nw">showLight()</code>.</p>
+<p>The button is BOOT on the board, or a push button between GPIO 19 and GND. A tap gives every open flap the whole time again. It also works while the board waits for the radio, up to the gap between the two frames of a press. Held for 3 s it opens the board’s own <span class="nw">Wi-Fi</span> for 10 minutes. A tap does not free a blocked flap.</p>
+</div>
+</section>
+
+<section id="several">
+<h2>One board looks after six flaps and hears two switches at a time</h2>
+<div class="bc-prose">
+<p>Each flap has its own recording, settings and state. The radio chip can listen for two whole addresses at once, so the board hears the switches of the first two flaps the moment they are pressed. A flap that is about to close or closing takes one of those places, because then a press of its switch must not be missed. Up to firmware 1.3.0 only one of the two was heard, for a reason explained under <a href="radio.html#module">Radio</a>.</p>
+<p>The other flaps are found by the question each minute. Their time starts with that answer, up to a minute late. The board’s page says so under “More”.</p>
+<p>The board has one radio. In each pass of the program it asks one question or sends one press: first for a flap in the warning, then for the others by turns. This is <code class="nw">flapsTick()</code>. The choice of the two addresses is <code class="nw">listenStart()</code>.</p>
+</div>
+</section>
+
+<section id="files">
+<h2>The rules know nothing about the hardware</h2>
+<table class="bc-table stack pair">
+<thead><tr><th scope="col">In firmware/autoclose</th><th scope="col">What is in it</th></tr></thead>
+<tbody>
+<tr><td><code class="nw">flap.h</code></td><td data-h="What is in it"><div>The rules: states, times, events. Is told the time, the presses and the answers, and says “ask” or “send”.</div></td></tr>
+<tr><td><code class="nw">blum.h</code></td><td data-h="What is in it"><div>Blum’s radio: addresses, frames, the position answer, the built-in recording, the <span class="nw">Wi-Fi</span> check. See <a href="radio.html">Radio</a>.</div></td></tr>
+<tr><td><code class="nw">esb.h</code></td><td data-h="What is in it"><div>Finds a frame in raw bytes and checks its CRC. A copy of the file in <code class="nw">firmware/nrf24_check</code>; the test compares the two.</div></td></tr>
+<tr><td><code class="nw">autoclose.ino</code></td><td data-h="What is in it"><div>Everything that touches hardware: radio, button, light, flash, <span class="nw">Wi-Fi</span>, the page’s server, the website, USB.</div></td></tr>
+<tr><td><code class="nw">types.h</code></td><td data-h="What is in it"><div>The types of <code class="nw">autoclose.ino</code>, with <code class="nw">MAX_FLAPS</code> and what a flap looks like in flash.</div></td></tr>
+<tr><td><code class="nw">page.h</code></td><td data-h="What is in it"><div>The board’s page: one HTML file in the program.</div></td></tr>
+<tr><td><code class="nw">roots.h</code></td><td data-h="What is in it"><div>The certificate authorities the board accepts for the website: Let’s Encrypt and ZeroSSL.</div></td></tr>
+<tr><td><code class="nw">sketch.yaml</code></td><td data-h="What is in it"><div>The build settings.</div></td></tr>
+<tr><td><code class="nw">test/</code></td><td data-h="What is in it"><div><code class="nw">test.cpp</code> checks the rules, <code class="nw">sim.cpp</code> runs the whole program against simulated flaps.</div></td></tr>
+</tbody>
+</table>
+<div class="bc-prose"><p><code class="nw">flap.h</code>, <code class="nw">blum.h</code> and <code class="nw">esb.h</code> do not use Arduino, so they run on any computer. That is what makes the tests possible.</p></div>
+</section>
+
+<section id="loop">
+<h2>Everything runs in one loop, only the website request does not</h2>
+<div class="bc-prose">
+<p><code class="nw">loop()</code> repeats these steps without end. No step may wait long, because the board hears no switch meanwhile. The longest is a question or a press, about half a second at a drive that does not answer. The one exception is sending the log to a phone, which stops after 10 s.</p>
+<ol>
+<li><code class="nw">server.handleClient()</code> answers the board’s page.</li>
+<li><code class="nw">listenStep()</code> reads what the radio has heard for 5 ms.</li>
+<li><code class="nw">flapsTick()</code> asks one drive or sends one press, if a flap is due.</li>
+<li><code class="nw">moduleCheck()</code> looks once a second whether the radio module still has its settings.</li>
+<li><code class="nw">readButton()</code> and <code class="nw">showLight()</code>.</li>
+<li><code class="nw">wifiTick()</code> keeps the <span class="nw">Wi-Fi</span> connected, and tries the known networks by turns.</li>
+<li><code class="nw">siteTick()</code> prepares a message for the website and applies the answer.</li>
+<li><code class="nw">readSerial()</code> reads commands over USB.</li>
+</ol>
+<p>While a flap is added or watched, <code class="nw">learnStep()</code> or <code class="nw">watchStep()</code> takes the place of steps 2 and 3, and all flaps wait.</p>
+<p>The request to the website can take many seconds. It runs in a task of its own, <code class="nw">siteTask()</code>, which does nothing else. Loop and task hand the texts over through one variable, <code class="nw">siteState</code>: idle, ready, done. So a slow website never delays a flap.</p>
+</div>
+</section>
+
+<section id="flash">
+<h2>Settings and recordings survive a power cut, times and events do not</h2>
+<table class="bc-table stack pair">
+<thead><tr><th scope="col">Where</th><th scope="col">What</th></tr></thead>
+<tbody>
+<tr><td>Settings (NVS), under <code class="nw">autoclose</code></td><td data-h="What"><div><code class="nw">flap0</code> to <code class="nw">flap5</code>: name, auto-close, minutes, recording. <code class="nw">warn</code>. <code class="nw">rev</code> and <code class="nw">dirty</code>, explained under <a href="website.html#conflicts">Website</a>. Up to four <span class="nw">Wi-Fi</span> networks, <code class="nw">ssid</code> and <code class="nw">pass</code> to <code class="nw">ssid3</code> and <code class="nw">pass3</code>. <code class="nw">site</code> and <code class="nw">token</code>: the website’s address and key. <code class="nw">seeded</code>: the built-in flap was put in once.</div></td></tr>
+<tr><td>Files (LittleFS)</td><td data-h="What"><div><code class="nw">/log.txt</code>, and <code class="nw">/old.txt</code> with the log before it. At 200 KB the log takes the place of the old one.</div></td></tr>
+<tr><td>Only in memory</td><td data-h="What"><div>States, running times, a hold from the website, the last 95 events.</div></td></tr>
+</tbody>
+</table>
+<div class="bc-prose">
+<p><span class="nw">Wi-Fi</span> passwords and the website’s key lie in the flash unencrypted. The page, the log and the USB output never show them. Whoever has the board in hand can still read them out.</p>
+<p>On its very first start the board puts one flap in: the one recorded on 27.12.2026, from <code class="nw">blum::firstFlap()</code>. At any other kitchen it has to be removed. <a href="../setup.html#first-flap">Setup</a> says how.</p>
+</div>
+</section>
+
+<section id="page">
+<h2>The board’s page works without the internet</h2>
+<div class="bc-prose">
+<p>The page is at <code class="nw">http://flaps.local</code> on the home <span class="nw">Wi-Fi</span>, and at <code class="nw">http://192.168.4.1</code> on the board’s own <span class="nw">Wi-Fi</span> <code class="nw">blum-autoclose</code>, password <code class="nw">blumradio</code>. The board opens its own <span class="nw">Wi-Fi</span> when it knows no home network, when it has not reached one for 3 minutes, and for 10 minutes after the button was held for 3 s. It uses <span class="nw">Wi-Fi</span> channel 13, or 6 where 13 is not possible. The home network must be on 2.4 GHz.</p>
+<p>The page has no password: whoever is on the <span class="nw">Wi-Fi</span> can use it. Two checks keep other websites in the same browser out. The board answers only to its own address and name, <code class="nw">ownName()</code>. It takes changes only with a header that a foreign page cannot send, <code class="nw">fromPage()</code>.</p>
+</div>
+<table class="bc-table stack pair">
+<thead><tr><th scope="col">Address</th><th scope="col">Does</th></tr></thead>
+<tbody>
+<tr><td><code class="nw">GET /</code></td><td data-h="Does"><div>The page</div></td></tr>
+<tr><td><code class="nw">GET /state</code></td><td data-h="Does"><div>Everything the page shows, as JSON</div></td></tr>
+<tr><td><code class="nw">POST /set</code></td><td data-h="Does"><div>One setting: <code class="nw">flap</code>, <code class="nw">key</code>, <code class="nw">value</code></div></td></tr>
+<tr><td><code class="nw">POST /act</code></td><td data-h="Does"><div><code class="nw">do</code>: <code class="nw">keep</code>, <code class="nw">close</code>, <code class="nw">learn</code>, <code class="nw">stop</code>, <code class="nw">watch</code>, <code class="nw">remove</code></div></td></tr>
+<tr><td><code class="nw">POST /net</code></td><td data-h="Does"><div>A <span class="nw">Wi-Fi</span> network, or the website’s address and key</div></td></tr>
+<tr><td><code class="nw">GET /log</code>, <code class="nw">GET /old</code></td><td data-h="Does"><div>The log and the one before</div></td></tr>
+</tbody>
+</table>
+</section>
+
+<section id="log">
+<h2>Every event is in the log, with the reason of each start</h2>
+<div class="bc-prose">
+<p>The board has no clock. A line in the log begins with the seconds since the start, then the flap’s number (the three address bytes of its drive) or “board”, the event and its value. The website turns this into dates.</p>
+</div>
+<table class="bc-table stack pair">
+<thead><tr><th scope="col">Event</th><th scope="col">Meaning of the value</th></tr></thead>
+<tbody>
+<tr><td><code class="nw">boot</code></td><td data-h="Meaning of the value"><div>Why the board started. The line before it says so in words: power-on, supply dip, crash, hung.</div></td></tr>
+<tr><td><code class="nw">press</code></td><td data-h="Meaning of the value"><div>The switch was heard.</div></td></tr>
+<tr><td><code class="nw">opened</code></td><td data-h="Meaning of the value"><div>1 if the flap was already open when the board started, else 0. Up to 1.3.0 also 1 for a flap that was open when it was added.</div></td></tr>
+<tr><td><code class="nw">closed</code></td><td data-h="Meaning of the value"><div>Closed by somebody else</div></td></tr>
+<tr><td><code class="nw">warning</code></td><td data-h="Meaning of the value"><div>Seconds of warning</div></td></tr>
+<tr><td><code class="nw">sent</code></td><td data-h="Meaning of the value"><div>1 acknowledged, 0 not sure</div></td></tr>
+<tr><td><code class="nw">not_sent</code></td><td data-h="Meaning of the value"><div>The drive did not take the press.</div></td></tr>
+<tr><td><code class="nw">autoclosed</code></td><td data-h="Meaning of the value"><div>Closed by the board</div></td></tr>
+<tr><td><code class="nw">blocked</code></td><td data-h="Meaning of the value"><div>The last position byte</div></td></tr>
+<tr><td><code class="nw">kept_open</code></td><td data-h="Meaning of the value"><div>The button, or “Keep open”</div></td></tr>
+<tr><td><code class="nw">odd</code></td><td data-h="Meaning of the value"><div>The position byte that was neither 01 nor 03</div></td></tr>
+<tr><td><code class="nw">silent</code>, <code class="nw">answers</code></td><td data-h="Meaning of the value"><div>The drive stopped answering, or does so again</div></td></tr>
+<tr><td><code class="nw">resting</code></td><td data-h="Meaning of the value"><div>Moves in the last 10 minutes</div></td></tr>
+<tr><td><code class="nw">learned</code>, <code class="nw">removed</code></td><td data-h="Meaning of the value"><div>A flap was added or removed.</div></td></tr>
+<tr><td><code class="nw">module</code></td><td data-h="Meaning of the value"><div>The radio module: 0 lost, 1 back</div></td></tr>
+</tbody>
+</table>
+<div class="bc-prose"><p>The watchdog is a timer in the chip. If <code class="nw">loop()</code> does not come round for 30 s, it restarts the board, and the log says “hung, restarted by the watchdog”.</p></div>
+</section>
+
+<section id="usb">
+<h2>A cable is enough to set up and to look inside</h2>
+<div class="bc-prose"><p>The board has two USB sockets. These commands go to the one marked ESP32C6, at 115200 baud, one per line. The board answers <code class="nw">ok</code> or says what is wrong.</p></div>
+<table class="bc-table stack pair">
+<thead><tr><th scope="col">Command</th><th scope="col">Does</th></tr></thead>
+<tbody>
+<tr><td><code class="nw">s</code></td><td data-h="Does"><div>Prints the state and the last 20 events as JSON</div></td></tr>
+<tr><td><code class="nw">net NAME</code>, tab, <code class="nw">PASSWORD</code></td><td data-h="Does"><div>Adds a home network or changes its password</div></td></tr>
+<tr><td><code class="nw">forget NAME</code></td><td data-h="Does"><div>Removes a network</div></td></tr>
+<tr><td><code class="nw">web ADDRESS</code>, tab, <code class="nw">KEY</code></td><td data-h="Does"><div>Sets the website and the key</div></td></tr>
+</tbody>
+</table>
+</section>
+
+<section id="change">
+<h2>Where to change what</h2>
+<table class="bc-table stack pair">
+<thead><tr><th scope="col">To change</th><th scope="col">Go to</th></tr></thead>
+<tbody>
+<tr><td>A time, a limit, a number of tries</td><td data-h="Go to"><div>The constants at the top of <code class="nw">flap.h</code></div></td></tr>
+<tr><td>When the board asks or sends</td><td data-h="Go to"><div><code class="nw">tick()</code> in <code class="nw">flap.h</code></div></td></tr>
+<tr><td>What follows from an answer</td><td data-h="Go to"><div><code class="nw">onPosition()</code> and <code class="nw">onSilence()</code> in <code class="nw">flap.h</code></div></td></tr>
+<tr><td>What follows after a press of the switch</td><td data-h="Go to"><div><code class="nw">onPress()</code> in <code class="nw">flap.h</code></div></td></tr>
+<tr><td>What the button does</td><td data-h="Go to"><div><code class="nw">keepOpen()</code> in <code class="nw">flap.h</code>, <code class="nw">readButton()</code> in <code class="nw">autoclose.ino</code></div></td></tr>
+<tr><td>What goes over the air</td><td data-h="Go to"><div><code class="nw">askPosition()</code> and <code class="nw">sendPress()</code> in <code class="nw">autoclose.ino</code>, <code class="nw">CHANNELS</code> in <code class="nw">blum.h</code></div></td></tr>
+<tr><td>Colours of the light</td><td data-h="Go to"><div><code class="nw">showLight()</code> in <code class="nw">autoclose.ino</code></div></td></tr>
+<tr><td>Pins, name and password of the board’s own <span class="nw">Wi-Fi</span></td><td data-h="Go to"><div>The constants at the top of <code class="nw">autoclose.ino</code></div></td></tr>
+<tr><td>A new event</td><td data-h="Go to"><div><code class="nw">Kind</code> and <code class="nw">kindName()</code> in <code class="nw">flap.h</code>, its words in <code class="nw">page.h</code> and in <code class="nw">web/src/lib/words.ts</code></div></td></tr>
+<tr><td>A new setting for each flap</td><td data-h="Go to"><div><code class="nw">Settings</code> in <code class="nw">flap.h</code>, <code class="nw">StoredFlap</code> in <code class="nw">types.h</code>, then <code class="nw">applySetting()</code>, <code class="nw">saveSlot()</code>, <code class="nw">loadSettings()</code> and <code class="nw">stateJson()</code> in <code class="nw">autoclose.ino</code>, then <code class="nw">page.h</code> and the website</div></td></tr>
+<tr><td>A website with a certificate from somebody else</td><td data-h="Go to"><div><code class="nw">roots.h</code></div></td></tr>
+</tbody>
+</table>
+<div class="bc-prose"><p>A changed <code class="nw">StoredFlap</code> needs a new <code class="nw">version</code> and a way to read the old one. Otherwise the board forgets all its flaps at the update.</p></div>
+</section>
+
+<section id="build">
+<h2>Test on the computer first, then load it</h2>
+<div class="bc-prose"><p>The tests need only a C++ compiler. They check the rules one by one, then run the whole program in 46 situations against simulated flaps: lost acknowledgements, a silent drive, a lost <span class="nw">Wi-Fi</span>, a restart in the middle.</p></div>
+<pre tabindex="0">firmware/autoclose/test/run.sh</pre>
+<div class="bc-prose"><p>To load it you need <code class="nw">arduino-cli</code>, the package <code class="nw">esp32:esp32</code> and the RF24 library, 1.5.0 or newer. <code class="nw">PORT</code> is the name of the USB port on your computer; <code class="nw">arduino-cli board list</code> shows it.</p></div>
+<pre tabindex="0">arduino-cli core install esp32:esp32
+arduino-cli lib install RF24
+arduino-cli compile --upload -p PORT firmware/autoclose</pre>
+<div class="bc-prose">
+<p>Settings and recordings stay on the board when a new version is loaded. Raise <code class="nw">VERSION</code> in <code class="nw">autoclose.ino</code> with every change, because the log and the website show it. More is in <a href="../../firmware/autoclose/README.md">firmware/autoclose/README.md</a>.</p>
+</div>
+</section>
+</div>
+<footer class="src">
+<span class="bc-endmark" role="img" aria-label="End"></span>
+<p>Describes firmware 1.3.1, as of 30.12.2026. Written from <code class="nw">flap.h</code>, <code class="nw">blum.h</code>, <code class="nw">types.h</code>, <code class="nw">autoclose.ino</code>, <code class="nw">page.h</code>, <code class="nw">roots.h</code>, <code class="nw">sketch.yaml</code> and <code class="nw">test/</code> in <code class="nw">firmware/autoclose</code>.</p>
+</footer>
+</main>
+</body>
+</html>
