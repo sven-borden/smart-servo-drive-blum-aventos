@@ -60,9 +60,9 @@ Remark for the order: solder the four legs of the USB socket J1. When the boards
 
 ## What the firmware has to learn
 
-`firmware/autoclose` 1.3.0 should run on this board as it is, with the light and the buzzer off.
+`firmware/autoclose` 1.3 should run on this board as it is, with the light and the buzzer off.
 
-**No board may close a flap before the light works:** on this board the light is on other pins, so firmware 1.3.0 would close without any warning.
+**No board may close a flap before the light works:** on this board the light is on other pins, so firmware 1.3 would close without any warning.
 
 - light: PWM on GPIO 20, 21 and 2 instead of `rgbLedWrite()` on GPIO 8
 - buzzer: `tone()` on GPIO 18. A capacitor lets only a tone through, so a pin that stays high cannot hold the buzzer on
