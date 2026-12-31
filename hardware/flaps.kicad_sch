@@ -15889,7 +15889,7 @@
 		)
 		(uuid "f6d531b2-1422-51af-962f-6c2749a768e1")
 	)
-	(text "R24, R25, D5, D6 and nine more ground vias under U1 came with the second drawing, 31.12.2026: calmer radio lines, a cable that may be long, a power light."
+	(text "R24, R25, D5, D6 and eight more ground vias under U1 came with the second drawing, 31.12.2026: calmer radio lines, a cable that may be long, a power light."
 		(exclude_from_sim no)
 		(at 16.51 276.86 0)
 		(effects
