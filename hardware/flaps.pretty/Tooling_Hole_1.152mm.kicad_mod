@@ -1,0 +1,10 @@
+(footprint "Tooling_Hole_1.152mm"
+	(version 20241229)
+	(generator "flaps")
+	(layer "F.Cu")
+	(descr "Hole that holds the panel in the assembly machine, 1.152 mm, not plated, mask opening 0.148 mm wider")
+	(property "Reference" "REF**" (at 0 -2 0) (layer "F.Fab") (hide yes) (uuid "d0e91417-3cc5-5047-8d3e-51a9bfd39a6c") (effects (font (size 0.6 0.6) (thickness 0.1))))
+	(property "Value" "Tooling_Hole_1.152mm" (at 0 2 0) (layer "F.Fab") (hide yes) (uuid "ba1a31c6-4ee7-580f-ba87-c8a5d81f559c") (effects (font (size 0.6 0.6) (thickness 0.1))))
+	(attr board_only exclude_from_pos_files exclude_from_bom)
+	(pad "" np_thru_hole circle (at 0 0) (size 1.152 1.152) (drill 1.152) (layers "*.Mask") (solder_mask_margin 0.148) (uuid "ef2e3780-cd5e-5306-9f59-e632ff4bc300"))
+)

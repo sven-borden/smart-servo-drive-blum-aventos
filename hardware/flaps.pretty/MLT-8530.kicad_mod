@@ -13,7 +13,7 @@
 (fp_line (start -2.2 4.37) (end 2.2 4.37) (stroke (width 0.12) (type solid)) (layer "F.SilkS") (uuid "938ccaa1-6293-5442-a3de-b234b6914217"))
 (fp_line (start -4.37 -2.2) (end -4.37 2.2) (stroke (width 0.12) (type solid)) (layer "F.SilkS") (uuid "f0bf6a9f-19a5-5dac-820f-11aefe075fb9"))
 (fp_line (start 4.37 -2.2) (end 4.37 2.2) (stroke (width 0.12) (type solid)) (layer "F.SilkS") (uuid "6ac6f929-a471-59d7-811d-323fc4d8001d"))
-(fp_text user "+" (at -5.7 -3.6) (layer "F.SilkS") (uuid "d1792f93-346b-52fa-8ecf-08445eb1f28a") (effects (font (size 1 1) (thickness 0.15))))
+(fp_text user "+" (at -3.6 -5.55) (layer "F.SilkS") (uuid "d1792f93-346b-52fa-8ecf-08445eb1f28a") (effects (font (size 1 1) (thickness 0.15))))
 (fp_rect (start -5.05 -5.05) (end 5.05 5.05) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd") (uuid "4e0a04f0-0e1a-50c3-8948-d8bc0e398a83"))
 (fp_text user "${REFERENCE}" (at 0 0) (layer "F.Fab") (uuid "63cea8c2-e814-5ec2-a771-304e6e779d97") (effects (font (size 1 1) (thickness 0.15))))
 (embedded_fonts no)
